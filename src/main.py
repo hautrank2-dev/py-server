@@ -1,9 +1,15 @@
+from pathlib import Path
+
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api import api_router
 from web.router import router as web_router, STATIC_DIR
+
+# API key LLM, MongoDB… (domain agent) đọc từ py-server/.env nếu có — xem .env.example
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 app = FastAPI(title="Media Server")
 

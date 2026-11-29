@@ -3,3 +3,5 @@
 __pycache__/
 cache/
 lfw-test-data/
+.env
+storage/
