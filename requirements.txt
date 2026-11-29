@@ -8,3 +8,16 @@ python-multipart      # xử lý upload file / form
 jinja2                # render template trang demo
 pillow                # xử lý ảnh
 rembg[cpu]            # xoá nền (kéo theo onnxruntime, numpy, scipy, scikit-image, numba...)
+
+# --- Face search (domain face) ---
+minio                 # kết nối S3/MinIO bucket
+numpy
+opencv-python-headless  # đọc/xử lý ảnh (bản headless, không cần GUI/libGL)
+insightface           # detect mặt (SCRFD) + embedding ArcFace buffalo_l
+onnxruntime           # runtime cho model ONNX của insightface
+torch                 # chạy model AdaFace (trên Linux/Docker cài từ index CPU — xem Dockerfile)
+torchvision           # CVLFace remote code cần
+transformers          # load model AdaFace từ Hugging Face
+huggingface-hub       # snapshot_download model AdaFace
+omegaconf             # CVLFace remote code cần
+fvcore                # CVLFace remote code cần

@@ -31,8 +31,11 @@ Tổng hợp các quy ước áp dụng cho toàn bộ project (Python / FastAPI
   ├── api/          # router (định nghĩa endpoint)
   ├── service/      # nghiệp vụ (xử lý logic)
   ├── schemas/      # kiểu dữ liệu (Enum, model, NamedTuple)
-  └── web/          # trang demo (templates + static)
+  └── web/          # vài trang demo nhỏ (templates + static), vd /monitor
   ```
+
+- Giao diện chính nằm ở client Next.js riêng (`../util4us`); `web/` chỉ giữ vài
+  trang demo / giám sát nhỏ phục vụ thẳng từ server.
 
 - Mỗi file trong `api/` và `service/` đặt tên theo **domain/media**: `image.py`, sau này `video.py`.
 - **Single Responsibility**: tách module theo *lý do thay đổi* và *dependency*, không gộp bừa vì "cùng chủ đề". Việc nặng dependency (vd `rembg`) nên tách riêng khỏi việc nhẹ (vd Pillow) khi hợp lý.

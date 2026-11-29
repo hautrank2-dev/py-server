@@ -15,12 +15,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Cài dependencies trước (tận dụng cache layer khi code thay đổi)
+# Cài dependencies trước (tận dụng cache layer khi code thay đổi).
+# torch/torchvision cài từ index CPU của PyTorch TRƯỚC requirements.txt —
+# nếu để pip tự cài từ PyPI trên Linux sẽ kéo bản CUDA (~vài GB không cần).
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --upgrade pip \
+    && pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+    && pip install -r requirements.txt
 
 # Tải sẵn model u2net (~176MB) vào image để request đầu tiên không phải chờ tải
 RUN python -c "from rembg import new_session; new_session('u2net')"
+
+# Tải sẵn model face: InsightFace buffalo_l (~300MB) + AdaFace IR-101 (~360MB)
+RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider'])" \
+    && python -c "from huggingface_hub import snapshot_download; snapshot_download('minchul/cvlface_adaface_ir101_webface12m')"
 
 # Copy source code
 COPY . .
