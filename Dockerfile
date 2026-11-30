@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # ---- Base ----
 # Dùng Python 3.12 ổn định (không dùng 3.14 vì nhiều wheel chưa hỗ trợ đầy đủ).
 FROM python:3.12-slim
@@ -16,7 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Tải sẵn model u2net (~176MB) vào image để request đầu tiên không phải chờ tải.
 # Đặt TRƯỚC bước cài dependencies: đổi requirements.txt không làm tải lại model.
-ADD https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx /models/u2net/u2net.onnx
+# --checksum: build fail nếu file tải về khác bản gốc (khớp md5 rembg tự kiểm tra).
+ADD --checksum=sha256:8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a912b491 \
+    https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx /models/u2net/u2net.onnx
 
 # Cài dependencies trước khi copy code (tận dụng cache layer khi code thay đổi).
 # Cache mount giữ các wheel đã tải giữa các lần build -> đổi requirements.txt chỉ tải gói mới.

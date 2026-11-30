@@ -1,11 +1,11 @@
-# Chỉ các dependency mà project thực sự dùng.
-# Không pin cứng để pip tự chọn bản wheel phù hợp với Python đang chạy
-# (tránh phải biên dịch từ source khi thiếu compiler).
+# Chỉ các dependency mà project thực sự dùng — pin đúng bản đã chạy ổn
+# (venv Python 3.13 và Docker Python 3.12 đều có wheel sẵn, không cần compiler).
+# Nâng cấp: đổi version ở đây, chạy thử local rồi mới push (push main = deploy).
 
-fastapi
-uvicorn
-python-multipart      # xử lý upload file / form
-jinja2                # render template trang demo
-pillow                # xử lý ảnh
-rembg[cpu]            # xoá nền (kéo theo onnxruntime, numpy, scipy, scikit-image, numba...)
-imageio-ffmpeg        # kèm sẵn binary ffmpeg (tạo luồng HLS), không cần cài ffmpeg lên máy
+fastapi==0.141.1
+uvicorn==0.52.1
+python-multipart==0.0.32  # xử lý upload file / form
+jinja2==3.1.6             # render template trang demo
+pillow==12.3.0            # xử lý ảnh
+rembg[cpu]==2.0.78        # xoá nền (kéo theo onnxruntime, numpy, scipy, scikit-image, numba...)
+imageio-ffmpeg==0.6.0     # kèm sẵn binary ffmpeg (tạo luồng HLS), không cần cài ffmpeg lên máy

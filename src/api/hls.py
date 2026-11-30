@@ -1,26 +1,28 @@
 """HLS endpoint; prefix /api được thêm ở api/__init__.py -> /api/hls/..."""
+import logging
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 
+from api import common
 from service import hls as hls_service
-from schemas.image import ErrorResponseModel
+from schemas.common import ErrorResponseModel
+
+logger = logging.getLogger(__name__)
 
 # Response lỗi dùng chung cho Swagger
-ERROR_RESPONSES = {
-    400: {"model": ErrorResponseModel},
-    404: {"model": ErrorResponseModel},
-    500: {"model": ErrorResponseModel},
-}
+ERROR_RESPONSES = {**common.ERROR_RESPONSES, 404: {"model": ErrorResponseModel}}
 
 router = APIRouter(prefix="/hls", tags=["hls"])
+
 
 # `def` (không async): FastAPI chạy trong threadpool nên ffmpeg không chặn event loop.
 @router.get("/{name}/{filename}", responses=ERROR_RESPONSES)
 def hls_endpoint(name: str, filename: str):
     """
-    Luồng HLS của video `public/video/<name>.mp4`.
+    Luồng HLS live (lặp vô hạn) của video `public/video/<name>.mp4`.
 
-    Player chỉ cần URL `/api/hls/<name>/index.m3u8`; các segment `seg_NNN.ts`
+    Player chỉ cần URL `/api/hls/<name>/index.m3u8`; các segment `seg_NNNNNN.ts`
     được tải qua cùng endpoint này. Lần gọi đầu sẽ chạy ffmpeg để tạo luồng (rồi cache lại).
     """
     try:
@@ -36,8 +38,9 @@ def hls_endpoint(name: str, filename: str):
         raise HTTPException(status_code=400, detail=str(ve))
     except FileNotFoundError as nf:
         raise HTTPException(status_code=404, detail=str(nf))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Create HLS failed: {e}")
+    except Exception:
+        logger.exception("Create HLS failed (name=%r)", name)
+        raise HTTPException(status_code=500, detail="Create HLS failed")
 
     # Phát trực tiếp (inline), không ép tải về như các endpoint trả file khác.
     return FileResponse(path, media_type=hls_service.MEDIA_TYPES[path.suffix])

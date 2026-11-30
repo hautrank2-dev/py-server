@@ -66,15 +66,21 @@ toggleQuality();
 quality.addEventListener("input", () => $("qVal").textContent = quality.value);
 
 fileInput.addEventListener("change", () => {
-  if (fileInput.files[0]) dropText.innerHTML = "📎 " + fileInput.files[0].name;
+  // textContent: tên file do người dùng đặt, không được chèn như HTML
+  if (fileInput.files[0]) dropText.textContent = "📎 " + fileInput.files[0].name;
 });
 // drag styling
 const drop = $("drop");
 ["dragover","dragenter"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("dragover"); }));
 ["dragleave","drop"].forEach(e => drop.addEventListener(e, () => drop.classList.remove("dragover")));
 
+// Ưu tiên filename*=UTF-8''... (tên thật, có dấu), rồi mới tới filename="..." (bản ASCII)
 function filenameFromDisposition(h, fallback) {
-  const m = /filename="?([^"]+)"?/.exec(h || "");
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(h || "");
+  if (star) {
+    try { return decodeURIComponent(star[1]); } catch (_) {}
+  }
+  const m = /filename="?([^";]+)"?/.exec(h || "");
   return m ? m[1] : fallback;
 }
 
@@ -103,10 +109,21 @@ $("form").addEventListener("submit", async (e) => {
     const name = filenameFromDisposition(res.headers.get("Content-Disposition"), "output." + ext.value);
 
     const canPreview = ["png","jpg","jpeg","webp"].includes(ext.value);
-    resultEl.innerHTML = `
-      ${canPreview ? `<img class="preview-img" src="${url}" alt="result" />` : `<p style="color:var(--muted)">Định dạng ${ext.value.toUpperCase()} không xem trước được trên trình duyệt.</p>`}
-      <a class="btn btn-primary" style="margin-top:16px" href="${url}" download="${name}">⬇️ Tải ${name}</a>
-    `;
+    resultEl.replaceChildren();
+    if (canPreview) {
+      const img = document.createElement("img");
+      img.className = "preview-img"; img.src = url; img.alt = "result";
+      resultEl.append(img);
+    } else {
+      const p = document.createElement("p");
+      p.style.color = "var(--muted)";
+      p.textContent = `Định dạng ${ext.value.toUpperCase()} không xem trước được trên trình duyệt.`;
+      resultEl.append(p);
+    }
+    const link = document.createElement("a");
+    link.className = "btn btn-primary"; link.style.marginTop = "16px";
+    link.href = url; link.download = name; link.textContent = `⬇️ Tải ${name}`;
+    resultEl.append(link);
     statusEl.className = "status ok";
     statusEl.textContent = "✓ Xong!";
   } catch (err) {

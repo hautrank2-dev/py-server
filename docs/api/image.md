@@ -7,7 +7,7 @@ API xử lý ảnh: **đổi định dạng** và **xoá nền (background remov
 | Base path | `/api/image` |
 | Tag (Swagger) | `image` |
 | Auth | Không yêu cầu |
-| CORS | Cho phép tất cả origin (`Access-Control-Allow-Origin` phản chiếu origin) |
+| CORS | Cho phép tất cả origin (`Access-Control-Allow-Origin: *`), expose header `Content-Disposition` |
 | Swagger UI | `GET /docs` |
 | OpenAPI JSON | `GET /openapi.json` |
 
@@ -18,6 +18,10 @@ API xử lý ảnh: **đổi định dạng** và **xoá nền (background remov
 
 - **Request** dùng `multipart/form-data` (vì có upload file).
 - **Response thành công** là **dữ liệu nhị phân** (ảnh hoặc file zip) kèm header `Content-Disposition: attachment` để tải về — *không phải JSON*.
+  Header luôn có 2 dạng tên file (RFC 6266): `filename="anh.png"` (ASCII, đã bỏ dấu) và `filename*=UTF-8''%E1%BA%A3nh.png` (tên thật).
+  Client nên ưu tiên đọc `filename*`. Header này được expose qua CORS nên JS khác origin đọc được.
+- **Giới hạn:** mỗi file ≤ `MAX_UPLOAD_MB` (mặc định **15 MB**), cả request ≤ `MAX_REQUEST_MB` (mặc định **100 MB**), ảnh ≤ **40 triệu pixel** (vd 8000×5000).
+- **Xử lý nặng chạy trong threadpool** nên một request xoá nền lâu không làm đứng các request khác (HLS, `/health`…).
 - **Response lỗi** luôn là JSON theo cùng một khuôn:
 
   ```json
@@ -45,12 +49,14 @@ API xử lý ảnh: **đổi định dạng** và **xoá nền (background remov
 | Field     | Kiểu    | Bắt buộc | Mặc định | Ràng buộc / Giá trị hợp lệ | Mô tả |
 |-----------|---------|:--------:|:--------:|----------------------------|-------|
 | `file`    | file    | ✅ | — | Là một ảnh hợp lệ (đọc được bằng Pillow) | Ảnh nguồn |
-| `ext`     | string  | ✅ | — | `jpg`, `jpeg`, `png`, `webp`, `bmp`, `tiff` (không phân biệt hoa/thường) | Định dạng đích |
-| `quality` | integer | ❌ | `90` | `1`–`100`; giá trị ngoài khoảng bị kẹp về biên | Chất lượng nén — **chỉ áp dụng cho `jpg/jpeg/webp`**, bỏ qua với định dạng khác |
+| `ext`     | string  | ✅ | — | `jpg`, `jpeg`, `png`, `webp`, `bmp`, `tiff` (không phân biệt hoa/thường: `PNG` cũng hợp lệ) | Định dạng đích |
+| `quality` | integer | ❌ | `90` | `1`–`100`; ngoài khoảng → `422` | Chất lượng nén — **chỉ áp dụng cho `jpg/jpeg/webp`**, bỏ qua với định dạng khác |
 
 ### Hành vi
 
-- Khi `ext` là `jpg/jpeg`: ảnh được chuyển sang **RGB**, nên **mất kênh trong suốt** (vùng trong suốt bị làm phẳng trên nền đen). Muốn giữ trong suốt hãy dùng `png` hoặc `webp`.
+- Khi `ext` là `jpg/jpeg/bmp`: ảnh được chuyển sang **RGB**, vùng trong suốt được **làm phẳng trên nền trắng**. Muốn giữ trong suốt hãy dùng `png`, `webp` hoặc `tiff`.
+- Ảnh được **xoay theo EXIF orientation** trước khi lưu (ảnh dọc chụp bằng điện thoại không bị thành ngang).
+- Mode màu lạ (CMYK, 16-bit, palette…) được tự chuyển về RGB/RGBA phù hợp với định dạng đích.
 - Tên file kết quả = `<tên gốc bỏ đuôi>.<ext>`, riêng `jpeg` xuất ra đuôi `.jpg`.
 
 ## Response `200 OK`
@@ -58,7 +64,7 @@ API xử lý ảnh: **đổi định dạng** và **xoá nền (background remov
 | Header | Giá trị |
 |--------|---------|
 | `Content-Type` | Theo `ext`: `image/jpeg` (jpg/jpeg), `image/png`, `image/webp`, `image/bmp`, `image/tiff` |
-| `Content-Disposition` | `attachment; filename="<tên>.<ext>"` |
+| `Content-Disposition` | `attachment; filename="<tên ASCII>.<ext>"; filename*=UTF-8''<tên thật>.<ext>` |
 
 **Body:** dữ liệu ảnh (binary).
 
@@ -68,8 +74,12 @@ API xử lý ảnh: **đổi định dạng** và **xoá nền (background remov
 |:------:|----------|---------|
 | `400` | `Empty file` | Body `file` rỗng |
 | `400` | `Invalid or unsupported image file` | `file` không phải ảnh đọc được |
-| `422` | *(FastAPI validation)* | Thiếu field bắt buộc `file`/`ext`, `ext` không thuộc `ImageFormat`, hoặc `quality` ngoài `[1,100]` |
-| `500` | `Convert failed: <chi tiết>` | Lỗi không lường trước khi convert |
+| `400` | `Corrupted or truncated image file` | Ảnh hỏng / bị cắt cụt khi giải mã |
+| `400` | `Image too large: <W>x<H> (max 40,000,000 pixels)` | Ảnh quá nhiều pixel |
+| `400` | `Cannot save image as <ext>: <chi tiết>` | Pillow không ghi được ảnh sang định dạng đích |
+| `413` | `File too large (max 15 MB)` / `Request too large (max 100 MB)` | Vượt giới hạn dung lượng |
+| `422` | *(FastAPI validation)* | Thiếu field bắt buộc `file`/`ext`, `ext` không thuộc `ImageFormatEnum`, hoặc `quality` ngoài `[1,100]` |
+| `500` | `Convert failed` | Lỗi không lường trước khi convert (chi tiết chỉ ghi vào log server) |
 
 > `ext` được validate bằng enum `ImageFormatEnum` (xem `src/schemas/image.py`) nên giá trị lạ trả `422` — Swagger cũng hiện dropdown chọn sẵn.
 
@@ -126,7 +136,9 @@ Body gồm **N phần file** (mỗi phần một ảnh).
 
 | Field   | Kiểu | Bắt buộc | Mặc định | Mô tả |
 |---------|------|:--------:|:--------:|-------|
-| `<key>` | file | ✅ (≥1) | — | Ảnh nguồn. **`key` là field name** và được dùng làm **tên file kết quả** (`<key>.png`). Gửi nhiều phần để xử lý hàng loạt. |
+| `<key>` | file | ✅ (1–20) | — | Ảnh nguồn. **`key` là field name** và được dùng làm **tên file kết quả** (`<key>.png`). Gửi nhiều phần để xử lý hàng loạt (tối đa `MAX_UPLOAD_FILES`, mặc định 20). |
+
+> Trên Swagger (`/docs`) chọn ảnh ở field `images` (có thể thêm nhiều ảnh) → kết quả `images.png`, `images_1.png`…
 
 ### Ngữ nghĩa `key` (quan trọng)
 
@@ -140,6 +152,7 @@ fd.append("user_42", file2);   // -> user_42.png trong zip
 
 - Chỉ những phần **là file** mới được xử lý.
 - **Key trùng nhau** được phép: file thứ hai cùng key sẽ đặt tên `<key>_1.png`, thứ ba `<key>_2.png`… để không đè trong zip.
+- Ký tự không hợp lệ trong tên file (`/ \ : * ? " < > |`, ký tự điều khiển) được thay bằng `_`; key rỗng → `image`.
 
 ### Tham số chưa hỗ trợ
 
@@ -150,7 +163,7 @@ Endpoint này **luôn dùng model `u2net`** và **không** nhận `model` / `alp
 | Header | Giá trị |
 |--------|---------|
 | `Content-Type` | `application/zip` |
-| `Content-Disposition` | `attachment; filename="avatars-nobg.zip"` |
+| `Content-Disposition` | `attachment; filename="avatars-nobg.zip"; filename*=UTF-8''avatars-nobg.zip` |
 
 **Body:** file ZIP (nén DEFLATE). Mỗi entry:
 
@@ -168,9 +181,11 @@ Endpoint này **luôn dùng model `u2net`** và **không** nhận `model` / `alp
 | Status | `detail` | Khi nào |
 |:------:|----------|---------|
 | `400` | `No files uploaded` | Không có phần nào là file |
+| `400` | `Too many files. Maximum number of files is 20.` | Gửi quá `MAX_UPLOAD_FILES` file |
 | `400` | `Empty file for key '<key>'` | Một phần file bị rỗng |
-| `400` | `[<key>] <mô tả>` | Ảnh của `<key>` không hợp lệ (vd `Invalid or unsupported image file`) |
-| `500` | `[<key>] Remove background failed: <chi tiết>` | Lỗi không lường trước khi xoá nền |
+| `400` | `[<key>] <mô tả>` | Ảnh của `<key>` không hợp lệ (vd `Invalid or unsupported image file`, `Image too large…`) |
+| `413` | `[<key>] File too large (max 15 MB)` | Một ảnh vượt giới hạn dung lượng |
+| `500` | `[<key>] Remove background failed` | Lỗi không lường trước khi xoá nền (chi tiết chỉ ghi vào log server) |
 
 ## Ví dụ
 
@@ -209,7 +224,7 @@ const zipBlob = await res.blob();            // application/zip
 - **Model:** lần chạy đầu `rembg` tự tải `u2net.onnx` (~176MB) về `$U2NET_HOME` (mặc định `~/.u2net`). Trong Docker model đã được **bake sẵn** nên request đầu không phải chờ.
 - **Cache:** session của model được cache trong RAM (`lru_cache`) — không load lại mỗi request.
 - **Bộ nhớ:** mỗi worker giữ một bản model (~200–300MB). Cân nhắc khi tăng số worker.
-- **Xử lý tuần tự:** các ảnh trong cùng một request được xử lý lần lượt (chưa song song).
+- **Xử lý tuần tự + threadpool:** các ảnh được xử lý lần lượt trong threadpool. Toàn server chỉ chạy `REMBG_CONCURRENCY` (mặc định **1**) lượt xoá nền cùng lúc; request khác xếp hàng nhưng không chặn event loop.
 
 ---
 
@@ -219,14 +234,15 @@ Mọi lỗi đều trả JSON `{ "detail": "<message>" }`.
 
 | Status | Ý nghĩa |
 |:------:|---------|
-| `400` | Request hợp lệ về cú pháp nhưng dữ liệu sai (file rỗng, ảnh hỏng, `ext` sai, không có file…) |
+| `400` | Request hợp lệ về cú pháp nhưng dữ liệu sai (file rỗng, ảnh hỏng, ảnh quá lớn, không có file…) |
+| `413` | File hoặc request vượt giới hạn dung lượng |
 | `422` | Thiếu/không đúng kiểu field bắt buộc (validation của FastAPI) |
 | `500` | Lỗi không lường trước phía server |
 
 Ví dụ:
 
 ```json
-{ "detail": "Unsupported extension: gif. Allowed: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'tiff']" }
+{ "detail": "[avatar1] Invalid or unsupported image file" }
 ```
 
 ---
@@ -237,16 +253,18 @@ Toàn bộ code trong `src/`, chia theo tầng: `api` (routers) và `service` (n
 
 ```
 src/
-├── main.py           # entrypoint: FastAPI app + CORS + mount router + static
+├── main.py           # entrypoint: FastAPI app + giới hạn body + CORS + mount router + static
 ├── api/
 │   ├── __init__.py   # api_router, prefix="/api", gộp các router con
+│   ├── common.py     # ERROR_RESPONSES, attachment_headers(), read_upload()
 │   └── image.py      # endpoint image (prefix "/image") -> /api/image/...
 ├── service/
 │   ├── __init__.py
 │   └── image.py      # nghiệp vụ: convert_img(), remove_bg()
 ├── schemas/
 │   ├── __init__.py
-│   └── image.py      # kiểu dữ liệu: ImageFormatEnum, FileResultDto, ErrorResponseModel
+│   ├── common.py     # ErrorResponseModel (dùng chung mọi domain)
+│   └── image.py      # kiểu dữ liệu: ImageFormatEnum, FileResultDto
 └── web/              # trang demo (templates + static)
 ```
 

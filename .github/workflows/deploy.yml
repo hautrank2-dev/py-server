@@ -5,6 +5,11 @@ on:
     branches:
       - main
 
+# Không chạy 2 lần deploy chồng nhau khi push liên tiếp
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: [self-hosted, Linux, X64]
@@ -13,10 +18,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Test
-        run: |
-          echo "RUNNER WORKS"
+      - name: Validate compose file
+        run: docker compose config --quiet
 
       - name: Deploy
+        run: docker compose up -d --build
+
+      # Chờ app trả /health; fail job (kèm log container) nếu sau ~60s vẫn chưa lên
+      - name: Smoke test
         run: |
-          docker compose up -d --build
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              echo; echo "Server is up"; exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs --tail=100 api
+          exit 1

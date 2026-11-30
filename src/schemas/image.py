@@ -6,8 +6,6 @@ from enum import Enum
 from io import BytesIO
 from typing import NamedTuple
 
-from pydantic import BaseModel
-
 
 class ImageFormatEnum(str, Enum):
     """Định dạng ảnh đầu ra hợp lệ cho endpoint convert."""
@@ -18,14 +16,16 @@ class ImageFormatEnum(str, Enum):
     bmp = "bmp"
     tiff = "tiff"
 
+    @classmethod
+    def _missing_(cls, value: object) -> "ImageFormatEnum | None":
+        """Không phân biệt hoa/thường và khoảng trắng: "PNG", " Webp " vẫn hợp lệ."""
+        if isinstance(value, str):
+            return cls.__members__.get(value.strip().lower())
+        return None
+
 
 class FileResultDto(NamedTuple):
     """Kết quả xử lý ở tầng service: buffer nhị phân + content-type + tên file."""
     buffer: BytesIO
     content_type: str
     filename: str
-
-
-class ErrorResponseModel(BaseModel):
-    """Khuôn JSON trả về khi lỗi (khớp `HTTPException.detail`)."""
-    detail: str
