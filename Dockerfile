@@ -23,8 +23,16 @@ ADD --checksum=sha256:8d10d2f3bb75ae3b6d527c77944fc5e7dcd94b29809d47a739a7a728a9
 
 # Cài dependencies trước khi copy code (tận dụng cache layer khi code thay đổi).
 # Cache mount giữ các wheel đã tải giữa các lần build -> đổi requirements.txt chỉ tải gói mới.
+# torch/torchvision cài từ index CPU của PyTorch TRƯỚC requirements.txt —
+# nếu để pip tự cài từ PyPI trên Linux sẽ kéo bản CUDA (~vài GB không cần).
 COPY requirements.txt .
-RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+    && pip install -r requirements.txt
+
+# Tải sẵn model face: InsightFace buffalo_l (~300MB) + AdaFace IR-101 (~360MB)
+RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider'])" \
+    && python -c "from huggingface_hub import snapshot_download; snapshot_download('minchul/cvlface_adaface_ir101_webface12m')"
 
 # Copy source code
 COPY . .

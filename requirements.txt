@@ -9,3 +9,25 @@ jinja2==3.1.6             # render template trang demo
 pillow==12.3.0            # xử lý ảnh
 rembg[cpu]==2.0.78        # xoá nền (kéo theo onnxruntime, numpy, scipy, scikit-image, numba...)
 imageio-ffmpeg==0.6.0     # kèm sẵn binary ffmpeg (tạo luồng HLS), không cần cài ffmpeg lên máy
+
+# --- Face search (domain face) ---
+minio                 # kết nối S3/MinIO bucket
+numpy
+opencv-python-headless  # đọc/xử lý ảnh (bản headless, không cần GUI/libGL)
+insightface           # detect mặt (SCRFD) + embedding ArcFace buffalo_l
+onnxruntime           # runtime cho model ONNX của insightface
+torch                 # chạy model AdaFace (trên Linux/Docker cài từ index CPU — xem Dockerfile)
+torchvision           # CVLFace remote code cần
+transformers          # load model AdaFace từ Hugging Face
+huggingface-hub       # snapshot_download model AdaFace
+omegaconf             # CVLFace remote code cần
+fvcore                # CVLFace remote code cần
+
+# --- Agent: hỏi đáp tài liệu (RAG) ---
+sentence-transformers # embedding văn bản (bge-m3, multilingual-e5), dùng lại torch/transformers ở trên
+pypdf                 # tách chữ từ PDF
+python-docx           # tách chữ từ DOCX
+openai                # client chuẩn OpenAI cho Groq / Gemini / OpenRouter / Ollama
+python-dotenv         # đọc API key từ .env
+pymongo               # MongoDB: knowledge base, tài liệu, chunk + vector, agent, hội thoại
+mongomock             # MONGODB_URI=mongomock:// — chạy thử trong RAM, không cần cài MongoDB

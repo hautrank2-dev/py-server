@@ -217,7 +217,7 @@ if (!res.ok) throw new Error((await res.json()).detail);
 const zipBlob = await res.blob();            // application/zip
 ```
 
-> Muốn hiển thị từng ảnh trong zip trên trình duyệt mà không cần thư viện, có thể giải nén bằng `DecompressionStream("deflate-raw")` (xem `src/web/templates/remove_bg.html`).
+> Muốn hiển thị từng ảnh trong zip trên trình duyệt mà không cần thư viện, có thể giải nén bằng `DecompressionStream("deflate-raw")`.
 
 ## Ghi chú vận hành
 
@@ -257,16 +257,21 @@ src/
 ├── api/
 │   ├── __init__.py   # api_router, prefix="/api", gộp các router con
 │   ├── common.py     # ERROR_RESPONSES, attachment_headers(), read_upload()
-│   └── image.py      # endpoint image (prefix "/image") -> /api/image/...
+│   ├── image.py      # endpoint image (prefix "/image") -> /api/image/...
+│   └── face.py       # endpoint face (prefix "/face") -> /api/face/...
 ├── service/
 │   ├── __init__.py
-│   └── image.py      # nghiệp vụ: convert_img(), remove_bg()
+│   ├── image.py      # nghiệp vụ: convert_img(), remove_bg()
+│   └── face.py       # nghiệp vụ: index_bucket(), search_bucket()
 ├── schemas/
 │   ├── __init__.py
 │   ├── common.py     # ErrorResponseModel (dùng chung mọi domain)
-│   └── image.py      # kiểu dữ liệu: ImageFormatEnum, FileResultDto
+│   ├── image.py      # kiểu dữ liệu: ImageFormatEnum, FileResultDto
+│   └── face.py       # FaceModelEnum, S3ConfigDto, IndexResultModel, ...
 └── web/              # trang demo (templates + static)
 ```
+
+> Server chỉ phục vụ API — giao diện nằm ở client Next.js riêng (`../client`).
 
 > ⚠️ Không đặt tên thư mục là `types` — sẽ che module chuẩn `types` của Python (vì `src` nằm đầu `sys.path`) và làm hỏng app. Dùng `schemas`.
 

@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -8,6 +9,9 @@ from fastapi.staticfiles import StaticFiles
 
 from api import api_router
 from web import router as web_pages
+
+# API key LLM, MongoDB… (domain agent) đọc từ py-server/.env nếu có — xem .env.example
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 # Thư mục public/ ở gốc project: file trong đó được phục vụ ngay từ "/" (giống FE)
 PUBLIC_DIR = Path(__file__).resolve().parent.parent / "public"
