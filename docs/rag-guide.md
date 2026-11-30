@@ -55,7 +55,7 @@ pnpm dev                      # console: http://localhost:8082/agent · hỏi đ
 
 Đi theo 4 bước ở trang Tổng quan: tạo knowledge base → upload tài liệu → tạo agent → hỏi ở `/qa`.
 
-Lần đầu dùng mỗi model embedding, server tự tải model từ Hugging Face về `~/.cache/huggingface` (e5-small ~470MB, bge-m3 ~2.3GB). Các lần sau model nằm sẵn trên đĩa và trong RAM.
+Lần đầu dùng mỗi model embedding, server tự tải model từ Hugging Face về `~/.cache/huggingface` (minilm ~90MB, bge-base-en ~440MB). Các lần sau model nằm sẵn trên đĩa và trong RAM.
 
 Không có API key LLM vẫn dùng được **Thử Retrieval** (trang chi tiết kho) và **Lab**, tức toàn bộ nửa Retrieval.
 
@@ -80,13 +80,13 @@ Ollama: cài xong chạy `ollama pull qwen2.5:3b`. Card 4GB VRAM (như GTX 1650 
 
 ## 4. Khái niệm, gắn với chỗ xem trên UI
 
-**Embedding**: hàm biến một đoạn chữ thành vector số (384 chiều với e5-small, 1024 với bge-m3). Model được huấn luyện để câu **gần nghĩa** cho vector **gần nhau**, kể cả khác ngôn ngữ. → *Lab › Embedding*: heatmap mỗi ô là một chiều.
+**Embedding**: hàm biến một đoạn chữ thành vector số (384 chiều với minilm, 768 với bge-base-en). Model được huấn luyện để câu **gần nghĩa** cho vector **gần nhau**. Demo dùng 2 model tiếng Anh nên tài liệu và câu hỏi nên bằng tiếng Anh. → *Lab › Embedding*: heatmap mỗi ô là một chiều.
 
 **Cosine similarity**: độ "cùng hướng" của 2 vector, từ -1 đến 1. Vì server chuẩn hoá mọi vector về độ dài 1 (`‖v‖ = 1`), cosine chỉ còn là tích vô hướng `a·b = Σ aᵢbᵢ`. Đó là lý do search chỉ cần một phép nhân ma trận `E @ q`. → *Lab › Embedding*: ma trận cosine.
 
 **Token**: model không đọc chữ mà đọc token (mảnh từ). `▁` đánh dấu đầu một từ. Tiếng Việt thường bị cắt nhiều mảnh hơn tiếng Anh. Model có giới hạn số token (ở đây là 512), phần dư bị bỏ khi embedding. → *Lab › Embedding*: các chip token.
 
-**Embedding đối xứng / bất đối xứng**: e5 được huấn luyện với tiền tố `query: ` cho câu hỏi và `passage: ` cho tài liệu. Quên tiền tố thì chất lượng giảm. bge-m3 không cần tiền tố. → *Lab › Embedding*: nút `query` / `passage`.
+**Embedding đối xứng / bất đối xứng**: bge-base-en thêm instruction `Represent this sentence for searching relevant passages: ` trước **câu hỏi**, tài liệu giữ nguyên (bất đối xứng). minilm đối xứng: không tiền tố. → *Lab › Embedding*: nút `query` / `passage`.
 
 **Chunking**: tài liệu dài phải cắt nhỏ vì (1) model embedding có giới hạn token, (2) một vector cho cả tài liệu dài sẽ "nhoè" nghĩa, (3) prompt chỉ chứa được vài đoạn. → *Lab › Chunking* và nút 👁 ở danh sách tài liệu của kho.
 
@@ -106,6 +106,17 @@ Ollama: cài xong chạy `ollama pull qwen2.5:3b`. Card 4GB VRAM (như GTX 1650 
 ---
 
 ## 5. Số đo thật trên máy dev (i7-10750H, CPU only)
+
+Embedding Lab với 2 model hiện tại (cosine với câu "Employees get 14 days of paid leave per year."):
+
+| Câu | minilm | bge-base-en |
+|---|:---:|:---:|
+| "How many vacation days do I have each year?" | 0.52 | 0.65 |
+| "The price of gold rose sharply today." | -0.01 | 0.33 |
+
+Thang điểm mỗi model mỗi khác: minilm dàn rộng, bge-base-en dồn lên cao hơn — thứ Retrieval dùng là **thứ hạng**.
+
+> Số đo dưới đây là của 2 model đa ngôn ngữ dùng trước đây (e5-small, bge-m3), giữ lại để tham khảo.
 
 Đo với 4 tài liệu mẫu, tổng 11 chunk (`chunk_size` 300):
 
@@ -134,14 +145,14 @@ Bài học: **điểm tuyệt đối không so được giữa các model** (e5 
 1. Cùng ý, khác ngôn ngữ (Việt / Anh), xem cosine.
 2. Phủ định: "Được hút thuốc trong văn phòng" và "Không được hút thuốc trong văn phòng". Embedding thường cho 2 câu này **rất gần nhau**, đây là điểm yếu kinh điển.
 3. Sai chính tả, viết không dấu ("nghi phep bao nhieu ngay"): điểm giảm bao nhiêu?
-4. Với e5-small: đổi `query` ↔ `passage`, xem vector và điểm thay đổi.
+4. Với bge-base-en: đổi `query` ↔ `passage`, xem vector và điểm thay đổi.
 
 **Lab › Chunking**
 5. Cùng một file: `chunk_size` 200 rồi 2000. Đếm số chunk, đọc xem chunk nhỏ có còn hiểu được khi đứng một mình không.
 6. `chunk_overlap` = 0 rồi hỏi một câu mà đáp án nằm đúng chỗ giao 2 chunk.
 
 **Thử Retrieval** (cuối trang chi tiết kho)
-7. Cùng câu hỏi, đổi model của kho `bge-m3` ↔ `e5-small` (kho tự xử lý lại): thứ hạng có đổi không?
+7. Cùng câu hỏi, đổi model của kho `bge-base-en` ↔ `minilm` (kho tự xử lý lại): thứ hạng có đổi không?
 8. Hỏi bằng từ đồng nghĩa không xuất hiện trong tài liệu ("phép năm" và "ngày nghỉ có lương"). Đây là lợi thế so với tìm theo từ khoá.
 9. Hỏi một mã số / tên riêng hiếm (vd số hợp đồng). Embedding thường **kém** với chuỗi chính xác; đây là lý do người ta thêm BM25 (mục 8).
 
@@ -161,13 +172,13 @@ Bài học: **điểm tuyệt đối không so được giữa các model** (e5 
 
 | Vấn đề thật | Cách demo giải quyết | Xem ở |
 |-------------|----------------------|-------|
-| Dữ liệu phải bền, nhiều người dùng chung | MongoDB: 6 collection, index tạo tự động, unique `(kb_id, content_hash)` chặn upload trùng | `service/agent_db.py` |
-| Embedding file lớn rất lâu, không thể bắt request chờ | Upload trả `202` ngay; worker nền xử lý `queued → processing → ready/error`; client hỏi lại định kỳ | `service/agent_ingest.py`, trang chi tiết kho |
+| Dữ liệu phải bền, nhiều người dùng chung | MongoDB: 6 collection, index tạo tự động, unique `(kb_id, content_hash)` chặn upload trùng | `service/agent/db.py` |
+| Embedding file lớn rất lâu, không thể bắt request chờ | Upload trả `202` ngay; worker nền xử lý `queued → processing → ready/error`; client hỏi lại định kỳ | `service/agent/ingest.py`, trang chi tiết kho |
 | Server restart giữa chừng | Lần kết nối DB đầu, tài liệu dang dở được xếp hàng lại | `requeue_pending` |
 | Đổi model / cách chia chunk | Giữ file gốc trên đĩa → xoá chunk cũ, xử lý lại từ file | PATCH kho, nút ⟳ |
-| Search nhanh mà không đọc DB mỗi lần | Cache ma trận vector theo `revision` của kho (tăng khi chunk đổi) | `service/agent_retrieval.py` |
+| Search nhanh mà không đọc DB mỗi lần | Cache ma trận vector theo `revision` của kho (tăng khi chunk đổi) | `service/agent/retrieval.py` |
 | Scale lên nhiều chunk | Đổi sang `$vectorSearch` của Atlas (index HNSW) bằng 1 biến môi trường | `AGENT_VECTOR_SEARCH=atlas` |
-| Nhiều trợ lý, nhiều cấu hình | Agent tách khỏi dữ liệu: chỉ trỏ tới các kho, mỗi agent một LLM / prompt / tham số | `service/agent_profiles.py` |
+| Nhiều trợ lý, nhiều cấu hình | Agent tách khỏi dữ liệu: chỉ trỏ tới các kho, mỗi agent một LLM / prompt / tham số | `service/agent/profiles.py` |
 | Debug câu trả lời sai | Mỗi câu trả lời lưu kèm chunk đã dùng, prompt đầy đủ, thời gian từng bước | `messages.meta`, nút "Prompt" |
 | Tích hợp vào sản phẩm khác | `POST /agents/{id}/ask` trả JSON; hoặc hội thoại + SSE như trang QA | Trang agent → "Tích hợp" |
 | Bí mật | API key LLM chỉ nằm trong `.env` của server, client chỉ biết "đã có key" | `/config` |
@@ -194,16 +205,16 @@ Bài học: **điểm tuyệt đối không so được giữa các model** (e5 
 
 | Phần | py-server | util4us |
 |------|-----------|---------|
-| Kiểu dữ liệu | `src/schemas/agent.py` | `src/types/agent.ts` |
+| Kiểu dữ liệu | `src/schemas/agent/` | `src/types/agent.ts` |
 | Endpoint / client API | `src/api/agent.py` | `src/lib/agent-api.ts` |
-| MongoDB, index, cấu hình | `src/service/agent_db.py` | trạng thái DB ở chân sidebar |
-| Tách chữ + chia chunk | `src/service/agent_document.py` | `(studio)/agent/lab/_components/chunking-lab/` |
-| Embedding | `src/service/agent_embedding.py` | `(studio)/agent/lab/_components/embedding-lab/` |
-| Hàng đợi xử lý tài liệu | `src/service/agent_ingest.py` | `(studio)/agent/knowledge/[kbId]/_components/kb-detail/` |
-| Knowledge base + tài liệu | `src/service/agent_kb.py` | `(studio)/agent/knowledge/` |
-| Retrieval (local / atlas) | `src/service/agent_retrieval.py` | `.../kb-search/`, nguồn ở trang QA |
-| Agent | `src/service/agent_profiles.py` | `(studio)/agent/agents/` |
-| Prompt, gọi LLM, hội thoại, SSE, ask | `src/service/agent_chat.py`, `agent_llm.py` | `(studio)/qa/` |
-| Lab, tổng quan | `src/service/agent_lab.py`, `agent_config.py` | `(studio)/agent/lab/`, `(studio)/agent/page.tsx` |
+| MongoDB, index, cấu hình | `src/service/agent/db.py` | trạng thái DB ở chân sidebar |
+| Tách chữ + chia chunk | `src/service/agent/document.py` | `(studio)/agent/lab/_components/chunking-lab/` |
+| Embedding | `src/service/agent/embedding.py` | `(studio)/agent/lab/_components/embedding-lab/` |
+| Hàng đợi xử lý tài liệu | `src/service/agent/ingest.py` | `(studio)/agent/knowledge/[kbId]/_components/kb-detail/` |
+| Knowledge base + tài liệu | `src/service/agent/kb.py` | `(studio)/agent/knowledge/` |
+| Retrieval (local / atlas) | `src/service/agent/retrieval.py` | `.../kb-search/`, nguồn ở trang QA |
+| Agent | `src/service/agent/profiles.py` | `(studio)/agent/agents/` |
+| Prompt, gọi LLM, hội thoại, SSE, ask | `src/service/agent/chat.py`, `agent/llm.py` | `(studio)/qa/` |
+| Lab, tổng quan | `src/service/agent/lab.py`, `agent/config.py` | `(studio)/agent/lab/`, `(studio)/agent/page.tsx` |
 
-Client nằm trong `util4us/src/app/(studio)/`: layout chung (theme, font, cấu hình) cho console `/agent` và trang `/qa`. Theme ở `src/styles/studio-theme.css`. System prompt mặc định là `DEFAULT_SYSTEM_PROMPT` trong `service/agent_profiles.py`; mỗi agent có bản riêng sửa được trên UI.
+Client nằm trong `util4us/src/app/(studio)/`: layout chung (theme, font, cấu hình) cho console `/agent` và trang `/qa`. Theme ở `src/styles/studio-theme.css`. System prompt mặc định là `DEFAULT_SYSTEM_PROMPT` trong `service/agent/profiles.py`; mỗi agent có bản riêng sửa được trên UI.

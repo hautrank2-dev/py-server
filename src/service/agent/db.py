@@ -5,7 +5,7 @@ Biến môi trường (file py-server/.env):
   (Atlas free M0) hoặc `mongodb://localhost:27017`. Dùng `mongomock://` để chạy thử
   hoàn toàn trong RAM, không cần cài MongoDB (mất dữ liệu khi restart server).
 - MONGODB_DB: tên database, mặc định `ai4us_agent`.
-- AGENT_VECTOR_SEARCH: `local` (mặc định) hoặc `atlas` — xem service/agent_retrieval.py.
+- AGENT_VECTOR_SEARCH: `local` (mặc định) hoặc `atlas` — xem service/agent/retrieval.py.
 
 Collections: knowledge_bases, documents, chunks, agents, conversations, messages.
 Client được tạo lười ở lần gọi đầu; kết nối lỗi thì lần gọi sau thử lại.
@@ -20,7 +20,11 @@ from bson.errors import InvalidId
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 
-from schemas.agent import DatabaseStatusModel, EmbeddingModelEnum, VectorSearchModeEnum
+from schemas.agent import (
+    AgentDatabaseStatusModel,
+    AgentEmbeddingModelEnum,
+    AgentVectorSearchModeEnum,
+)
 
 DEFAULT_DB_NAME = "ai4us_agent"
 
@@ -47,27 +51,27 @@ def db_name() -> str:
     return os.getenv("MONGODB_DB", "").strip() or DEFAULT_DB_NAME
 
 
-def vector_mode() -> VectorSearchModeEnum:
+def vector_mode() -> AgentVectorSearchModeEnum:
     value = os.getenv("AGENT_VECTOR_SEARCH", "").strip().lower()
-    return VectorSearchModeEnum.atlas if value == "atlas" else VectorSearchModeEnum.local
+    return AgentVectorSearchModeEnum.atlas if value == "atlas" else AgentVectorSearchModeEnum.local
 
 
-def atlas_index_name(model: EmbeddingModelEnum) -> str:
-    """Tên Vector Search index trên Atlas cho một model, vd `chunks_bge_m3`."""
+def atlas_index_name(model: AgentEmbeddingModelEnum) -> str:
+    """Tên Vector Search index trên Atlas cho một model, vd `chunks_bge_base_en`."""
     prefix = os.getenv("AGENT_ATLAS_INDEX_PREFIX", "").strip() or "chunks_"
     return f"{prefix}{vector_key(model)}"
 
 
-def vector_key(model: EmbeddingModelEnum) -> str:
+def vector_key(model: AgentEmbeddingModelEnum) -> str:
     """Tên field con chứa vector của model trong chunk: `vectors.<key>`.
 
     Mỗi model một field riêng vì Vector Search index của Atlas cố định số chiều
-    theo đường dẫn field (bge-m3 1024 chiều, e5-small 384 chiều).
+    theo đường dẫn field (bge-base-en 768 chiều, minilm 384 chiều).
     """
     return model.value.replace("-", "_")
 
 
-def vector_path(model: EmbeddingModelEnum) -> str:
+def vector_path(model: AgentEmbeddingModelEnum) -> str:
     return f"vectors.{vector_key(model)}"
 
 
@@ -127,22 +131,22 @@ def get_db() -> Database:
     return db
 
 
-def status() -> DatabaseStatusModel:
+def status() -> AgentDatabaseStatusModel:
     """Trạng thái kết nối để hiện trên UI (không bao giờ ném lỗi)."""
     uri = _uri()
     mode = "none" if not uri else "mongomock" if uri.startswith("mongomock://") else "mongodb"
     base = {"database": db_name(), "mode": mode, "vector_search": vector_mode()}
     if not uri:
-        return DatabaseStatusModel(
+        return AgentDatabaseStatusModel(
             configured=False, connected=False, error="MONGODB_URI is not set", **base
         )
     try:
         db = get_db()
         if mode == "mongodb":
             db.command("ping")
-        return DatabaseStatusModel(configured=True, connected=True, **base)
+        return AgentDatabaseStatusModel(configured=True, connected=True, **base)
     except Exception as e:
-        return DatabaseStatusModel(
+        return AgentDatabaseStatusModel(
             configured=True, connected=False, error=str(e)[:300], **base
         )
 

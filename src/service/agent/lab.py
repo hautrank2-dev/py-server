@@ -4,18 +4,18 @@ import time
 import numpy as np
 
 from schemas.agent import (
-    ChunkInfoModel,
-    ChunkPreviewModel,
-    EmbedRequestModel,
-    EmbedResultModel,
-    EmbedVectorModel,
+    AgentChunkInfoModel,
+    AgentChunkPreviewModel,
+    AgentEmbedRequestModel,
+    AgentEmbedResultModel,
+    AgentEmbedVectorModel,
 )
-from service import agent_document, agent_embedding, agent_kb
-
-
+from service.agent import document as agent_document
+from service.agent import embedding as agent_embedding
+from service.agent import kb as agent_kb
 def preview_chunks(
     filename: str, raw: bytes, chunk_size: int, chunk_overlap: int
-) -> ChunkPreviewModel:
+) -> AgentChunkPreviewModel:
     """
     Chia chunk thử một file, không embedding và không lưu.
 
@@ -31,20 +31,20 @@ def preview_chunks(
     sections = agent_document.extract_sections(filename, raw)
     chunks = agent_document.chunk_sections(sections, chunk_size, chunk_overlap)
     pages = [s.page for s in sections if s.page is not None]
-    return ChunkPreviewModel(
+    return AgentChunkPreviewModel(
         filename=filename,
         n_pages=max(pages) if pages else None,
         n_chars=sum(len(s.text) for s in sections),
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
         chunks=[
-            ChunkInfoModel(index=i, page=c.page, n_chars=len(c.text), text=c.text)
+            AgentChunkInfoModel(index=i, page=c.page, n_chars=len(c.text), text=c.text)
             for i, c in enumerate(chunks)
         ],
     )
 
 
-def embed_texts(req: EmbedRequestModel) -> EmbedResultModel:
+def embed_texts(req: AgentEmbedRequestModel) -> AgentEmbedResultModel:
     """
     Embedding vài câu, trả vector đầy đủ, token và ma trận cosine giữa mọi cặp.
 
@@ -69,7 +69,7 @@ def embed_texts(req: EmbedRequestModel) -> EmbedResultModel:
     for text, vector in zip(texts, matrix):
         tokens = agent_embedding.tokenize(prefix + text, req.model)
         vectors.append(
-            EmbedVectorModel(
+            AgentEmbedVectorModel(
                 text=text,
                 input=prefix + text,
                 tokens=tokens[:128],
@@ -78,7 +78,7 @@ def embed_texts(req: EmbedRequestModel) -> EmbedResultModel:
                 vector=[round(float(x), 4) for x in vector],
             )
         )
-    return EmbedResultModel(
+    return AgentEmbedResultModel(
         model=req.model,
         dim=spec.dim,
         elapsed_ms=elapsed,

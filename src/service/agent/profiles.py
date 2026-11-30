@@ -6,9 +6,12 @@ sánh model và cách ra lệnh trên cùng tài liệu.
 """
 from bson import ObjectId
 
-from schemas.agent import AgentCreateModel, AgentModel, AgentUpdateModel
-from service import agent_db
-
+from schemas.agent import (
+    AgentProfileCreateModel,
+    AgentProfileModel,
+    AgentProfileUpdateModel,
+)
+from service.agent import db as agent_db
 DEFAULT_SYSTEM_PROMPT = """You are a helpful assistant that answers questions using the documents provided in <context>.
 
 Rules:
@@ -41,8 +44,8 @@ def _clean_suggestions(items: list[str]) -> list[str]:
     return [s.strip()[:200] for s in items if s.strip()]
 
 
-def _model(agent: dict, n_conversations: int) -> AgentModel:
-    return AgentModel(
+def _model(agent: dict, n_conversations: int) -> AgentProfileModel:
+    return AgentProfileModel(
         id=str(agent["_id"]),
         knowledge_base_ids=[str(i) for i in agent.get("knowledge_base_ids", [])],
         n_conversations=n_conversations,
@@ -57,7 +60,7 @@ def get_agent_record(agent_id: str) -> dict:
     return agent_db.find_or_404(db.agents, agent_db.oid(agent_id, "Agent"), "Agent")
 
 
-def list_agents() -> list[AgentModel]:
+def list_agents() -> list[AgentProfileModel]:
     db = agent_db.get_db()
     agents = list(db.agents.find().sort("updated_at", -1))
     counts: dict = {}
@@ -66,13 +69,13 @@ def list_agents() -> list[AgentModel]:
     return [_model(agent, counts.get(agent["_id"], 0)) for agent in agents]
 
 
-def get_agent(agent_id: str) -> AgentModel:
+def get_agent(agent_id: str) -> AgentProfileModel:
     agent = get_agent_record(agent_id)
     n = agent_db.get_db().conversations.count_documents({"agent_id": agent["_id"]})
     return _model(agent, n)
 
 
-def create_agent(body: AgentCreateModel) -> AgentModel:
+def create_agent(body: AgentProfileCreateModel) -> AgentProfileModel:
     now = agent_db.now()
     data = body.model_dump(mode="json")
     record = {
@@ -88,7 +91,7 @@ def create_agent(body: AgentCreateModel) -> AgentModel:
     return get_agent(str(result.inserted_id))
 
 
-def update_agent(agent_id: str, body: AgentUpdateModel) -> AgentModel:
+def update_agent(agent_id: str, body: AgentProfileUpdateModel) -> AgentProfileModel:
     agent = get_agent_record(agent_id)
     changes = body.model_dump(mode="json", exclude_none=True)
     if "knowledge_base_ids" in changes:

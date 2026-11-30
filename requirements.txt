@@ -24,9 +24,10 @@ omegaconf             # CVLFace remote code cần
 fvcore                # CVLFace remote code cần
 
 # --- Agent: hỏi đáp tài liệu (RAG) ---
-sentence-transformers # embedding văn bản (bge-m3, multilingual-e5), dùng lại torch/transformers ở trên
+sentence-transformers # embedding văn bản (bge-base-en, all-MiniLM-L6-v2), dùng lại torch/transformers ở trên
 pypdf                 # tách chữ từ PDF
 python-docx           # tách chữ từ DOCX
+openpyxl==3.1.5       # tách chữ từ XLSX (mỗi sheet một section)
 openai                # client chuẩn OpenAI cho Groq / Gemini / OpenRouter / Ollama
 python-dotenv         # đọc API key từ .env
 pymongo               # MongoDB: knowledge base, tài liệu, chunk + vector, agent, hội thoại

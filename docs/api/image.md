@@ -254,20 +254,23 @@ Toàn bộ code trong `src/`, chia theo tầng: `api` (routers) và `service` (n
 ```
 src/
 ├── main.py           # entrypoint: FastAPI app + giới hạn body + CORS + mount router + static
-├── api/
+├── api/              # 1 file / domain
 │   ├── __init__.py   # api_router, prefix="/api", gộp các router con
 │   ├── common.py     # ERROR_RESPONSES, attachment_headers(), read_upload()
-│   ├── image.py      # endpoint image (prefix "/image") -> /api/image/...
-│   └── face.py       # endpoint face (prefix "/face") -> /api/face/...
-├── service/
-│   ├── __init__.py
-│   ├── image.py      # nghiệp vụ: convert_img(), remove_bg()
-│   └── face.py       # nghiệp vụ: index_bucket(), search_bucket()
+│   ├── image.py      # /api/image/...
+│   ├── face.py       # /api/face/...
+│   ├── hls.py        # /api/hls/...
+│   └── agent.py      # /api/agent/...
+├── service/          # 1 file / domain, dài quá thì thành package
+│   ├── image.py      # convert_img(), remove_bg()
+│   ├── face.py       # index_bucket(), search_bucket()
+│   ├── hls.py
+│   └── agent/        # RAG Studio: db, document, embedding, ingest, kb, retrieval, llm, chat, ...
 ├── schemas/
-│   ├── __init__.py
 │   ├── common.py     # ErrorResponseModel (dùng chung mọi domain)
-│   ├── image.py      # kiểu dữ liệu: ImageFormatEnum, FileResultDto
-│   └── face.py       # FaceModelEnum, S3ConfigDto, IndexResultModel, ...
+│   ├── image.py      # ImageFormatEnum, FileResultDto
+│   ├── face.py       # FaceModelEnum, S3ConfigDto, IndexResultModel, ...
+│   └── agent/        # type có prefix Agent: AgentKnowledgeBaseModel, ...
 └── web/              # trang demo (templates + static)
 ```
 

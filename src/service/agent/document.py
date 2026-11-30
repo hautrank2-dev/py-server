@@ -1,6 +1,6 @@
 """Tách chữ từ file tài liệu và chia chunk cho domain agent.
 
-Tách riêng khỏi embedding vì chỉ cần pypdf / python-docx (nhẹ), không cần torch.
+Tách riêng khỏi embedding vì chỉ cần pypdf / python-docx / openpyxl (nhẹ), không cần torch.
 
 Chunking giữ ranh giới tự nhiên của văn bản — đoạn văn → câu → từ — rồi gom
 các mảnh liền nhau thành chunk dài khoảng `size` ký tự. Mỗi chunk mới mở đầu
@@ -12,9 +12,9 @@ import unicodedata
 from io import BytesIO
 from pathlib import Path
 
-from schemas.agent import ChunkDto, SectionDto
+from schemas.agent import AgentChunkDto, AgentSectionDto
 
-SUPPORTED_EXTS = {".pdf", ".docx", ".txt", ".md"}
+SUPPORTED_EXTS = {".pdf", ".docx", ".xlsx", ".txt", ".md"}
 
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 _SENTENCE_END = re.compile(r"(?<=[.!?…;:])\s+")
@@ -22,9 +22,10 @@ _SENTENCE_END = re.compile(r"(?<=[.!?…;:])\s+")
 
 # ======================= Tách chữ =======================
 
-def extract_sections(filename: str, raw: bytes) -> list[SectionDto]:
+def extract_sections(filename: str, raw: bytes) -> list[AgentSectionDto]:
     """
-    Tách chữ từ file. PDF trả về một section mỗi trang (để trích nguồn theo trang).
+    Tách chữ từ file. PDF trả về một section mỗi trang, XLSX một section mỗi sheet
+    (để trích nguồn theo trang / sheet).
 
     Raises:
         ValueError: định dạng không hỗ trợ, file hỏng, hoặc không có chữ
@@ -32,24 +33,26 @@ def extract_sections(filename: str, raw: bytes) -> list[SectionDto]:
     ext = Path(filename).suffix.lower()
     if ext not in SUPPORTED_EXTS:
         raise ValueError(
-            f"Unsupported file type {ext or '(no extension)'} — use pdf, docx, txt or md"
+            f"Unsupported file type {ext or '(no extension)'} — use pdf, docx, xlsx, txt or md"
         )
 
     if ext == ".pdf":
         sections = _read_pdf(raw)
     elif ext == ".docx":
-        sections = [SectionDto(None, _read_docx(raw))]
+        sections = [AgentSectionDto(None, _read_docx(raw))]
+    elif ext == ".xlsx":
+        sections = _read_xlsx(raw)
     else:
-        sections = [SectionDto(None, _decode_text(raw))]
+        sections = [AgentSectionDto(None, _decode_text(raw))]
 
-    sections = [SectionDto(s.page, _normalize(s.text)) for s in sections]
+    sections = [AgentSectionDto(s.page, _normalize(s.text)) for s in sections]
     sections = [s for s in sections if s.text]
     if not sections:
         raise ValueError("No text found — scanned PDFs need OCR first")
     return sections
 
 
-def _read_pdf(raw: bytes) -> list[SectionDto]:
+def _read_pdf(raw: bytes) -> list[AgentSectionDto]:
     from pypdf import PdfReader
 
     try:
@@ -57,7 +60,7 @@ def _read_pdf(raw: bytes) -> list[SectionDto]:
         if reader.is_encrypted:
             reader.decrypt("")
         return [
-            SectionDto(i + 1, page.extract_text() or "")
+            AgentSectionDto(i + 1, page.extract_text() or "")
             for i, page in enumerate(reader.pages)
         ]
     except Exception as e:  # pypdf ném nhiều loại lỗi khác nhau với file hỏng
@@ -77,6 +80,52 @@ def _read_docx(raw: bytes) -> str:
         for row in table.rows:
             parts.append(" | ".join(cell.text.strip() for cell in row.cells))
     return "\n\n".join(parts)
+
+
+def _read_xlsx(raw: bytes) -> list[AgentSectionDto]:
+    """Mỗi sheet một section (số thứ tự sheet dùng như số trang khi trích nguồn).
+
+    Bảng tính là dữ liệu dạng lưới, embedding không hiểu được "ô C7". Vì vậy dòng
+    đầu tiên có dữ liệu được coi là tiêu đề cột, mỗi dòng sau đổi thành một đoạn
+    "Cột: giá trị; Cột: giá trị." — đứng riêng vẫn đủ nghĩa khi bị cắt vào một chunk.
+    """
+    from openpyxl import load_workbook
+
+    try:
+        # data_only: lấy giá trị đã tính của công thức, không lấy chuỗi "=SUM(...)"
+        workbook = load_workbook(BytesIO(raw), read_only=True, data_only=True)
+    except Exception as e:
+        raise ValueError(f"Cannot read XLSX: {e}")
+
+    sections = []
+    for index, sheet in enumerate(workbook.worksheets, start=1):
+        headers: list[str] | None = None
+        lines = [f"Sheet: {sheet.title}"]
+        for row in sheet.iter_rows(values_only=True):
+            cells = [_cell_text(v) for v in row]
+            if not any(cells):
+                continue
+            if headers is None:
+                headers = [c or f"Column {i + 1}" for i, c in enumerate(cells)]
+                continue
+            pairs = [
+                f"{headers[i] if i < len(headers) else f'Column {i + 1}'}: {c}"
+                for i, c in enumerate(cells)
+                if c
+            ]
+            lines.append("; ".join(pairs) + ".")
+        if headers is not None:
+            sections.append(AgentSectionDto(index, "\n\n".join(lines)))
+    workbook.close()
+    return sections
+
+
+def _cell_text(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
 
 
 def _decode_text(raw: bytes) -> str:
@@ -101,10 +150,10 @@ def _normalize(text: str) -> str:
 
 # ======================= Chia chunk =======================
 
-def chunk_sections(sections: list[SectionDto], size: int, overlap: int) -> list[ChunkDto]:
+def chunk_sections(sections: list[AgentSectionDto], size: int, overlap: int) -> list[AgentChunkDto]:
     """Chia từng section thành chunk; chunk không vắt qua 2 trang PDF."""
     return [
-        ChunkDto(section.page, text)
+        AgentChunkDto(section.page, text)
         for section in sections
         for text in chunk_text(section.text, size, overlap)
     ]
@@ -124,40 +173,34 @@ def chunk_text(text: str, size: int, overlap: int) -> list[str]:
     """
     chunks: list[str] = []
     current = ""
-    for joiner, piece in _split_pieces(text, size):
-        if current and len(current) + len(joiner) + len(piece) > size:
-            chunks.append(current)
-            current = _tail(current, overlap)
-        current = f"{current}{joiner}{piece}" if current else piece
-    if current:
-        chunks.append(current)
-    return chunks
-
-
-def _split_pieces(text: str, size: int) -> list[tuple[str, str]]:
-    """Cắt văn bản thành mảnh ≤ size, kèm chuỗi nối với mảnh trước ("\\n\\n" hoặc " ")."""
-    pieces: list[tuple[str, str]] = []
     for paragraph in _PARAGRAPH_BREAK.split(text):
         paragraph = paragraph.strip()
         if not paragraph:
             continue
-        parts = [paragraph] if len(paragraph) <= size else _split_long(paragraph, size)
+
+        # Cắt đoạn thành mảnh ≤ size: đoạn quá dài → theo câu; câu vẫn quá dài → theo từ.
+        if len(paragraph) <= size:
+            parts = [paragraph]
+        else:
+            parts = []
+            for sentence in _SENTENCE_END.split(paragraph):
+                if len(sentence) <= size:
+                    parts.append(sentence)
+                else:
+                    parts.extend(_split_words(sentence, size))
+
+        # Gom mảnh vào chunk hiện tại; mảnh đầu của đoạn nối bằng "\n\n", các mảnh sau bằng " ".
         joiner = "\n\n"
         for part in parts:
-            pieces.append((joiner, part))
+            if current and len(current) + len(joiner) + len(part) > size:
+                chunks.append(current)
+                current = _tail(current, overlap)
+            current = f"{current}{joiner}{part}" if current else part
             joiner = " "
-    return pieces
 
-
-def _split_long(paragraph: str, size: int) -> list[str]:
-    """Đoạn quá dài → cắt theo câu; câu vẫn quá dài → cắt theo từ."""
-    out: list[str] = []
-    for sentence in _SENTENCE_END.split(paragraph):
-        if len(sentence) <= size:
-            out.append(sentence)
-        else:
-            out.extend(_split_words(sentence, size))
-    return out
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def _split_words(sentence: str, size: int) -> list[str]:

@@ -8,51 +8,52 @@ import threading
 
 import numpy as np
 
-from schemas.agent import EmbeddingModelEnum, EmbeddingSpecDto
+from schemas.agent import AgentEmbeddingModelEnum, AgentEmbeddingSpecDto
 
-EMBEDDING_SPECS: dict[EmbeddingModelEnum, EmbeddingSpecDto] = {
-    EmbeddingModelEnum.bge_m3: EmbeddingSpecDto(
-        repo="BAAI/bge-m3",
-        dim=1024,
+EMBEDDING_SPECS: dict[AgentEmbeddingModelEnum, AgentEmbeddingSpecDto] = {
+    AgentEmbeddingModelEnum.bge_base_en: AgentEmbeddingSpecDto(
+        repo="BAAI/bge-base-en-v1.5",
+        dim=768,
+        max_seq_length=512,
+        # Bất đối xứng: chỉ câu hỏi thêm instruction, chunk tài liệu giữ nguyên.
+        query_prefix="Represent this sentence for searching relevant passages: ",
+        passage_prefix="",
+        note="Accurate English retrieval model. Adds an instruction to queries only. ~440MB, slower on CPU.",
+    ),
+    AgentEmbeddingModelEnum.minilm: AgentEmbeddingSpecDto(
+        repo="sentence-transformers/all-MiniLM-L6-v2",
+        dim=384,
+        max_seq_length=256,
         query_prefix="",
         passage_prefix="",
-        note="Đa ngôn ngữ, tốt với tiếng Việt. Tải ~2.3GB lần đầu, chậm hơn trên CPU.",
-    ),
-    EmbeddingModelEnum.e5_small: EmbeddingSpecDto(
-        repo="intfloat/multilingual-e5-small",
-        dim=384,
-        query_prefix="query: ",
-        passage_prefix="passage: ",
-        note="Nhẹ (~470MB), nhanh. Cần prefix query:/passage: — model bất đối xứng.",
+        note="Tiny and very fast (~90MB). Symmetric: queries and passages are embedded the same way.",
     ),
 }
 
-# Chunk ~800 ký tự ≈ 200–300 token; phần dài hơn giới hạn này bị cắt khi embed.
-MAX_SEQ_LENGTH = 512
 BATCH_SIZE = 16
 
-_models: dict = {}  # EmbeddingModelEnum -> SentenceTransformer
+_models: dict = {}  # AgentEmbeddingModelEnum -> SentenceTransformer
 _lock = threading.Lock()  # tránh 2 request đầu tiên cùng load một model
 
 
-def _get_model(model: EmbeddingModelEnum):
+def _get_model(model: AgentEmbeddingModelEnum):
     with _lock:
         st = _models.get(model)
         if st is None:
             from sentence_transformers import SentenceTransformer
 
             st = SentenceTransformer(EMBEDDING_SPECS[model].repo, device="cpu")
-            st.max_seq_length = MAX_SEQ_LENGTH
+            st.max_seq_length = EMBEDDING_SPECS[model].max_seq_length
             _models[model] = st
     return st
 
 
-def is_loaded(model: EmbeddingModelEnum) -> bool:
+def is_loaded(model: AgentEmbeddingModelEnum) -> bool:
     """Model đã nằm trong RAM chưa."""
     return model in _models
 
 
-def embed_passages(texts: list[str], model: EmbeddingModelEnum) -> np.ndarray:
+def embed_passages(texts: list[str], model: AgentEmbeddingModelEnum) -> np.ndarray:
     """
     Embedding các chunk tài liệu.
 
@@ -72,12 +73,12 @@ def embed_passages(texts: list[str], model: EmbeddingModelEnum) -> np.ndarray:
     return vectors.astype(np.float32)
 
 
-def tokenize(text: str, model: EmbeddingModelEnum) -> list[str]:
+def tokenize(text: str, model: AgentEmbeddingModelEnum) -> list[str]:
     """Các token mà model thực sự "nhìn thấy" (subword của SentencePiece / WordPiece)."""
     return _get_model(model).tokenizer.tokenize(text)
 
 
-def embed_query(text: str, model: EmbeddingModelEnum) -> np.ndarray:
+def embed_query(text: str, model: AgentEmbeddingModelEnum) -> np.ndarray:
     """Embedding câu hỏi → vector (dim,) float32 có độ dài 1."""
     spec = EMBEDDING_SPECS[model]
     vector = _get_model(model).encode(

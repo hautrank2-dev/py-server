@@ -15,18 +15,22 @@ from collections.abc import Iterator
 from bson import ObjectId
 
 from schemas.agent import (
-    AskRequestModel,
-    AskResultModel,
-    ConversationCreateModel,
-    ConversationDetailModel,
-    ConversationModel,
-    LlmProviderEnum,
-    MessageMetaModel,
-    MessageModel,
-    PreparedTurnDto,
-    RetrievalModel,
+    AgentAskRequestModel,
+    AgentAskResultModel,
+    AgentConversationCreateModel,
+    AgentConversationDetailModel,
+    AgentConversationModel,
+    AgentLlmProviderEnum,
+    AgentMessageMetaModel,
+    AgentMessageModel,
+    AgentPreparedTurnDto,
+    AgentRetrievalModel,
 )
-from service import agent_db, agent_llm, agent_profiles, agent_retrieval
+from service.agent import clock as agent_clock
+from service.agent import db as agent_db
+from service.agent import llm as agent_llm
+from service.agent import profiles as agent_profiles
+from service.agent import retrieval as agent_retrieval
 
 HISTORY_CHARS = 4000
 TITLE_CHARS = 60
@@ -38,7 +42,7 @@ class LlmCallError(RuntimeError):
 
 # ======================= Prompt =======================
 
-def _context_block(retrieval: RetrievalModel) -> str:
+def _context_block(retrieval: AgentRetrievalModel) -> str:
     passages = []
     for hit in retrieval.hits:
         source = hit.filename + (f", p. {hit.page}" if hit.page else "")
@@ -48,14 +52,14 @@ def _context_block(retrieval: RetrievalModel) -> str:
     return f"<context>\n{body}\n</context>"
 
 
-def prepare_turn(agent: dict, question: str, history: list[dict]) -> PreparedTurnDto:
+def prepare_turn(agent: dict, question: str, history: list[dict]) -> AgentPreparedTurnDto:
     """
     Chọn LLM, chạy Retrieval trên các kho của agent và ghép prompt hoàn chỉnh.
 
     Raises:
         ValueError: provider chưa có API key
     """
-    target = agent_llm.resolve(LlmProviderEnum(agent["provider"]), agent.get("model", ""))
+    target = agent_llm.resolve(AgentLlmProviderEnum(agent["provider"]), agent.get("model", ""))
 
     retrieval = None
     kb_ids = agent.get("knowledge_base_ids", [])
@@ -69,15 +73,19 @@ def prepare_turn(agent: dict, question: str, history: list[dict]) -> PreparedTur
 
     turns = agent.get("history_turns", 3)
     recent = history[-turns * 2:] if turns > 0 else []
-    user_content = (
-        f"{_context_block(retrieval)}\n\nQuestion: {question}" if retrieval else question
-    )
+    # LLM không biết hôm nay là ngày nào — cần để hiểu "yesterday", "last week"…
+    parts = [agent_clock.date_line()]
+    if retrieval:
+        parts += [_context_block(retrieval), f"Question: {question}"]
+    else:
+        parts.append(question)
+    user_content = "\n\n".join(parts)
     messages = [
         {"role": "system", "content": agent["system_prompt"]},
         *({"role": m["role"], "content": m["content"][:HISTORY_CHARS]} for m in recent),
         {"role": "user", "content": user_content},
     ]
-    return PreparedTurnDto(
+    return AgentPreparedTurnDto(
         target=target,
         retrieval=retrieval,
         messages=messages,
@@ -85,7 +93,7 @@ def prepare_turn(agent: dict, question: str, history: list[dict]) -> PreparedTur
     )
 
 
-def stream_turn(prepared: PreparedTurnDto) -> Iterator[tuple[str, dict]]:
+def stream_turn(prepared: AgentPreparedTurnDto) -> Iterator[tuple[str, dict]]:
     """Phát (event, data): context → delta… → done | error."""
     yield "context", {
         "provider": prepared.target.provider.value,
@@ -103,8 +111,8 @@ def stream_turn(prepared: PreparedTurnDto) -> Iterator[tuple[str, dict]]:
     yield "done", {"llm_ms": round((time.perf_counter() - started) * 1000, 1)}
 
 
-def _meta(prepared: PreparedTurnDto, llm_ms: float | None) -> MessageMetaModel:
-    return MessageMetaModel(
+def _meta(prepared: AgentPreparedTurnDto, llm_ms: float | None) -> AgentMessageMetaModel:
+    return AgentMessageMetaModel(
         provider=prepared.target.provider,
         model=prepared.target.model,
         retrieval=prepared.retrieval,
@@ -116,20 +124,20 @@ def _meta(prepared: PreparedTurnDto, llm_ms: float | None) -> MessageMetaModel:
 
 # ======================= Hội thoại =======================
 
-def _conversation_model(conv: dict, agent_name: str) -> ConversationModel:
-    return ConversationModel(
+def _conversation_model(conv: dict, agent_name: str) -> AgentConversationModel:
+    return AgentConversationModel(
         id=str(conv["_id"]),
         agent_id=str(conv["agent_id"]),
         agent_name=agent_name,
-        title=conv.get("title") or "Cuộc trò chuyện mới",
+        title=conv.get("title") or "New conversation",
         n_messages=conv.get("n_messages", 0),
         created_at=conv["created_at"],
         updated_at=conv["updated_at"],
     )
 
 
-def _message_model(msg: dict) -> MessageModel:
-    return MessageModel(
+def _message_model(msg: dict) -> AgentMessageModel:
+    return AgentMessageModel(
         id=str(msg["_id"]),
         conversation_id=str(msg["conversation_id"]),
         role=msg["role"],
@@ -148,7 +156,7 @@ def _get_conversation(conversation_id: str) -> dict:
     )
 
 
-def list_conversations(agent_id: str | None, limit: int) -> list[ConversationModel]:
+def list_conversations(agent_id: str | None, limit: int) -> list[AgentConversationModel]:
     db = agent_db.get_db()
     query = {"agent_id": agent_db.oid(agent_id, "Agent")} if agent_id else {}
     convs = list(db.conversations.find(query).sort("updated_at", -1).limit(limit))
@@ -156,10 +164,10 @@ def list_conversations(agent_id: str | None, limit: int) -> list[ConversationMod
         a["_id"]: a["name"]
         for a in db.agents.find({"_id": {"$in": list({c["agent_id"] for c in convs})}}, {"name": 1})
     }
-    return [_conversation_model(c, names.get(c["agent_id"], "(đã xoá)")) for c in convs]
+    return [_conversation_model(c, names.get(c["agent_id"], "(deleted)")) for c in convs]
 
 
-def create_conversation(body: ConversationCreateModel) -> ConversationModel:
+def create_conversation(body: AgentConversationCreateModel) -> AgentConversationModel:
     agent = agent_profiles.get_agent_record(body.agent_id)
     now = agent_db.now()
     record = {
@@ -174,18 +182,18 @@ def create_conversation(body: ConversationCreateModel) -> ConversationModel:
     return _conversation_model(record, agent["name"])
 
 
-def get_conversation(conversation_id: str) -> ConversationDetailModel:
+def get_conversation(conversation_id: str) -> AgentConversationDetailModel:
     db = agent_db.get_db()
     conv = _get_conversation(conversation_id)
     agent = db.agents.find_one({"_id": conv["agent_id"]}, {"name": 1})
     messages = db.messages.find({"conversation_id": conv["_id"]}).sort("created_at", 1)
-    return ConversationDetailModel(
-        conversation=_conversation_model(conv, agent["name"] if agent else "(đã xoá)"),
+    return AgentConversationDetailModel(
+        conversation=_conversation_model(conv, agent["name"] if agent else "(deleted)"),
         messages=[_message_model(m) for m in messages],
     )
 
 
-def rename_conversation(conversation_id: str, title: str) -> ConversationModel:
+def rename_conversation(conversation_id: str, title: str) -> AgentConversationModel:
     db = agent_db.get_db()
     conv = _get_conversation(conversation_id)
     db.conversations.update_one({"_id": conv["_id"]}, {"$set": {"title": title.strip()}})
@@ -220,7 +228,7 @@ def _completed_pairs(messages: list[dict]) -> list[dict]:
     return pairs
 
 
-def _insert_message(conv_id: ObjectId, role: str, content: str, **extra) -> MessageModel:
+def _insert_message(conv_id: ObjectId, role: str, content: str, **extra) -> AgentMessageModel:
     db = agent_db.get_db()
     now = agent_db.now()
     record = {"conversation_id": conv_id, "role": role, "content": content, "created_at": now, **extra}
@@ -294,7 +302,7 @@ def send_message(conversation_id: str, content: str) -> Iterator[str]:
 
 # ======================= Ask (tích hợp) =======================
 
-def ask(agent_id: str, body: AskRequestModel) -> AskResultModel:
+def ask(agent_id: str, body: AgentAskRequestModel) -> AgentAskResultModel:
     """
     Hỏi một câu, chờ câu trả lời đầy đủ, không lưu gì.
 
@@ -313,7 +321,7 @@ def ask(agent_id: str, body: AskRequestModel) -> AskResultModel:
             raise LlmCallError(data["detail"])
         elif event == "done":
             llm_ms = data["llm_ms"]
-    return AskResultModel(
+    return AgentAskResultModel(
         answer=answer,
         provider=prepared.target.provider,
         model=prepared.target.model,

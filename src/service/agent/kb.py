@@ -11,21 +11,23 @@ from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
 from schemas.agent import (
-    ChunkInfoModel,
-    DocumentChunksModel,
-    DocumentModel,
-    DocumentStatusEnum,
-    KnowledgeBaseCreateModel,
-    KnowledgeBaseModel,
-    KnowledgeBaseUpdateModel,
-    KnowledgeBaseUpdateResultModel,
-    RetrievalModel,
-    SearchRequestModel,
-    UploadResultModel,
-    UploadSkipModel,
+    AgentChunkInfoModel,
+    AgentDocumentChunksModel,
+    AgentDocumentModel,
+    AgentDocumentStatusEnum,
+    AgentKnowledgeBaseCreateModel,
+    AgentKnowledgeBaseModel,
+    AgentKnowledgeBaseUpdateModel,
+    AgentKnowledgeBaseUpdateResultModel,
+    AgentRetrievalModel,
+    AgentSearchRequestModel,
+    AgentUploadResultModel,
+    AgentUploadSkipModel,
 )
-from service import agent_db, agent_document, agent_ingest, agent_retrieval
-
+from service.agent import db as agent_db
+from service.agent import document as agent_document
+from service.agent import ingest as agent_ingest
+from service.agent import retrieval as agent_retrieval
 MAX_FILES = 20
 MAX_FILE_MB = 20
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
@@ -40,8 +42,8 @@ def _check_chunking(chunk_size: int, chunk_overlap: int) -> None:
 
 # ======================= Chuyển bản ghi → model =======================
 
-def _document_model(doc: dict) -> DocumentModel:
-    return DocumentModel(
+def _document_model(doc: dict) -> AgentDocumentModel:
+    return AgentDocumentModel(
         id=str(doc["_id"]),
         kb_id=str(doc["kb_id"]),
         filename=doc["filename"],
@@ -71,14 +73,14 @@ def _kb_stats(kb_ids: list[ObjectId]) -> dict[ObjectId, dict]:
     for doc in cursor:
         item = stats[doc["kb_id"]]
         item["n_documents"] += 1
-        if doc["status"] == DocumentStatusEnum.ready.value:
+        if doc["status"] == AgentDocumentStatusEnum.ready.value:
             item["n_ready"] += 1
             item["n_chunks"] += doc.get("n_chunks", 0)
     return stats
 
 
-def _kb_model(kb: dict, stats: dict) -> KnowledgeBaseModel:
-    return KnowledgeBaseModel(
+def _kb_model(kb: dict, stats: dict) -> AgentKnowledgeBaseModel:
+    return AgentKnowledgeBaseModel(
         id=str(kb["_id"]),
         name=kb["name"],
         description=kb.get("description", ""),
@@ -104,18 +106,18 @@ def _get_document(doc_id: str) -> dict:
 
 # ======================= Knowledge base =======================
 
-def list_kbs() -> list[KnowledgeBaseModel]:
+def list_kbs() -> list[AgentKnowledgeBaseModel]:
     kbs = list(agent_db.get_db().knowledge_bases.find().sort("created_at", -1))
     stats = _kb_stats([kb["_id"] for kb in kbs])
     return [_kb_model(kb, stats[kb["_id"]]) for kb in kbs]
 
 
-def get_kb(kb_id: str) -> KnowledgeBaseModel:
+def get_kb(kb_id: str) -> AgentKnowledgeBaseModel:
     kb = _get_kb(kb_id)
     return _kb_model(kb, _kb_stats([kb["_id"]])[kb["_id"]])
 
 
-def create_kb(body: KnowledgeBaseCreateModel) -> KnowledgeBaseModel:
+def create_kb(body: AgentKnowledgeBaseCreateModel) -> AgentKnowledgeBaseModel:
     _check_chunking(body.chunk_size, body.chunk_overlap)
     now = agent_db.now()
     record = {
@@ -129,7 +131,7 @@ def create_kb(body: KnowledgeBaseCreateModel) -> KnowledgeBaseModel:
     return get_kb(str(result.inserted_id))
 
 
-def update_kb(kb_id: str, body: KnowledgeBaseUpdateModel) -> KnowledgeBaseUpdateResultModel:
+def update_kb(kb_id: str, body: AgentKnowledgeBaseUpdateModel) -> AgentKnowledgeBaseUpdateResultModel:
     db = agent_db.get_db()
     kb = _get_kb(kb_id)
     changes = body.model_dump(mode="json", exclude_none=True)
@@ -149,7 +151,7 @@ def update_kb(kb_id: str, body: KnowledgeBaseUpdateModel) -> KnowledgeBaseUpdate
         db.documents.update_many(
             {"kb_id": kb["_id"]},
             {"$set": {
-                "status": DocumentStatusEnum.queued.value,
+                "status": AgentDocumentStatusEnum.queued.value,
                 "error": None,
                 "n_chunks": 0,
                 "updated_at": agent_db.now(),
@@ -160,7 +162,7 @@ def update_kb(kb_id: str, body: KnowledgeBaseUpdateModel) -> KnowledgeBaseUpdate
             agent_ingest.enqueue(doc_id)
         reindexed = len(doc_ids)
 
-    return KnowledgeBaseUpdateResultModel(knowledge_base=get_kb(kb_id), reindexed=reindexed)
+    return AgentKnowledgeBaseUpdateResultModel(knowledge_base=get_kb(kb_id), reindexed=reindexed)
 
 
 def delete_kb(kb_id: str) -> None:
@@ -176,13 +178,13 @@ def delete_kb(kb_id: str) -> None:
 
 # ======================= Tài liệu =======================
 
-def list_documents(kb_id: str) -> list[DocumentModel]:
+def list_documents(kb_id: str) -> list[AgentDocumentModel]:
     kb = _get_kb(kb_id)
     cursor = agent_db.get_db().documents.find({"kb_id": kb["_id"]}).sort("created_at", -1)
     return [_document_model(doc) for doc in cursor]
 
 
-def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> UploadResultModel:
+def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> AgentUploadResultModel:
     """
     Nhận file, lưu file gốc + bản ghi `queued`, xếp hàng xử lý nền. Trả về ngay.
 
@@ -193,18 +195,18 @@ def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> UploadResult
     if len(files) > MAX_FILES:
         raise ValueError(f"Upload at most {MAX_FILES} files at once")
 
-    accepted: list[DocumentModel] = []
-    skipped: list[UploadSkipModel] = []
+    accepted: list[AgentDocumentModel] = []
+    skipped: list[AgentUploadSkipModel] = []
     for filename, raw in files:
         ext = Path(filename).suffix.lower()
         if ext not in agent_document.SUPPORTED_EXTS:
-            skipped.append(UploadSkipModel(filename=filename, reason=f"Unsupported file type {ext or '(none)'}"))
+            skipped.append(AgentUploadSkipModel(filename=filename, reason=f"Unsupported file type {ext or '(none)'}"))
             continue
         if not raw:
-            skipped.append(UploadSkipModel(filename=filename, reason="Empty file"))
+            skipped.append(AgentUploadSkipModel(filename=filename, reason="Empty file"))
             continue
         if len(raw) > MAX_FILE_BYTES:
-            skipped.append(UploadSkipModel(filename=filename, reason=f"Larger than {MAX_FILE_MB}MB"))
+            skipped.append(AgentUploadSkipModel(filename=filename, reason=f"Larger than {MAX_FILE_MB}MB"))
             continue
 
         doc_id = ObjectId()
@@ -216,7 +218,7 @@ def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> UploadResult
             "ext": ext,
             "size": len(raw),
             "content_hash": hashlib.sha256(raw).hexdigest(),
-            "status": DocumentStatusEnum.queued.value,
+            "status": AgentDocumentStatusEnum.queued.value,
             "error": None,
             "n_pages": None,
             "n_chars": 0,
@@ -232,7 +234,7 @@ def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> UploadResult
         try:
             db.documents.insert_one(record)
         except DuplicateKeyError:
-            skipped.append(UploadSkipModel(filename=filename, reason="Already in this knowledge base"))
+            skipped.append(AgentUploadSkipModel(filename=filename, reason="Already in this knowledge base"))
             continue
         path = agent_ingest.save_file(kb["_id"], doc_id, ext, raw)
         db.documents.update_one({"_id": doc_id}, {"$set": {"storage_path": path}})
@@ -240,20 +242,20 @@ def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> UploadResult
         agent_ingest.enqueue(doc_id)
         accepted.append(_document_model(record))
 
-    return UploadResultModel(documents=accepted, skipped=skipped)
+    return AgentUploadResultModel(documents=accepted, skipped=skipped)
 
 
-def document_chunks(doc_id: str) -> DocumentChunksModel:
+def document_chunks(doc_id: str) -> AgentDocumentChunksModel:
     doc = _get_document(doc_id)
     cursor = (
         agent_db.get_db()
         .chunks.find({"document_id": doc["_id"]}, {"vectors": 0})
         .sort("index", 1)
     )
-    return DocumentChunksModel(
+    return AgentDocumentChunksModel(
         document=_document_model(doc),
         chunks=[
-            ChunkInfoModel(
+            AgentChunkInfoModel(
                 id=str(c["_id"]), index=c["index"], page=c.get("page"),
                 n_chars=c.get("n_chars", len(c["text"])), text=c["text"],
             )
@@ -262,17 +264,17 @@ def document_chunks(doc_id: str) -> DocumentChunksModel:
     )
 
 
-def reindex_document(doc_id: str) -> DocumentModel:
+def reindex_document(doc_id: str) -> AgentDocumentModel:
     """Xử lý lại một tài liệu từ file gốc với cấu hình hiện tại của kho."""
     db = agent_db.get_db()
     doc = _get_document(doc_id)
-    if doc["status"] in (DocumentStatusEnum.queued.value, DocumentStatusEnum.processing.value):
+    if doc["status"] in (AgentDocumentStatusEnum.queued.value, AgentDocumentStatusEnum.processing.value):
         raise ValueError("Document is already being processed")
     db.chunks.delete_many({"document_id": doc["_id"]})
     db.documents.update_one(
         {"_id": doc["_id"]},
         {"$set": {
-            "status": DocumentStatusEnum.queued.value,
+            "status": AgentDocumentStatusEnum.queued.value,
             "error": None,
             "n_chunks": 0,
             "updated_at": agent_db.now(),
@@ -294,6 +296,6 @@ def delete_document(doc_id: str) -> None:
 
 # ======================= Thử Retrieval =======================
 
-def search_kb(kb_id: str, body: SearchRequestModel) -> RetrievalModel:
+def search_kb(kb_id: str, body: AgentSearchRequestModel) -> AgentRetrievalModel:
     kb = _get_kb(kb_id)
     return agent_retrieval.search(agent_db.get_db(), [kb], body.query, body.top_k, body.min_score)

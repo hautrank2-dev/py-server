@@ -18,39 +18,37 @@ from pymongo.errors import PyMongoError
 
 from schemas.agent import (
     AgentConfigModel,
-    AgentCreateModel,
-    AgentModel,
-    AgentUpdateModel,
-    AskRequestModel,
-    AskResultModel,
-    ChunkPreviewModel,
-    ConversationCreateModel,
-    ConversationDetailModel,
-    ConversationModel,
-    ConversationUpdateModel,
-    DocumentChunksModel,
-    DocumentModel,
-    EmbedRequestModel,
-    EmbedResultModel,
-    KnowledgeBaseCreateModel,
-    KnowledgeBaseModel,
-    KnowledgeBaseUpdateModel,
-    KnowledgeBaseUpdateResultModel,
-    MessageCreateModel,
-    OverviewModel,
-    RetrievalModel,
-    SearchRequestModel,
-    UploadResultModel,
+    AgentProfileCreateModel,
+    AgentProfileModel,
+    AgentProfileUpdateModel,
+    AgentAskRequestModel,
+    AgentAskResultModel,
+    AgentChunkPreviewModel,
+    AgentConversationCreateModel,
+    AgentConversationDetailModel,
+    AgentConversationModel,
+    AgentConversationUpdateModel,
+    AgentDocumentChunksModel,
+    AgentDocumentModel,
+    AgentEmbedRequestModel,
+    AgentEmbedResultModel,
+    AgentKnowledgeBaseCreateModel,
+    AgentKnowledgeBaseModel,
+    AgentKnowledgeBaseUpdateModel,
+    AgentKnowledgeBaseUpdateResultModel,
+    AgentMessageCreateModel,
+    AgentOverviewModel,
+    AgentRetrievalModel,
+    AgentSearchRequestModel,
+    AgentUploadResultModel,
 )
-from schemas.image import ErrorResponseModel
-from service import (
-    agent_chat,
-    agent_config,
-    agent_db,
-    agent_kb,
-    agent_lab,
-    agent_profiles,
-)
+from schemas.common import ErrorResponseModel
+from service.agent import chat as agent_chat
+from service.agent import config as agent_config
+from service.agent import db as agent_db
+from service.agent import kb as agent_kb
+from service.agent import lab as agent_lab
+from service.agent import profiles as agent_profiles
 
 ERROR_RESPONSES = {
     code: {"model": ErrorResponseModel} for code in (400, 404, 500, 502, 503)
@@ -104,7 +102,7 @@ def config_endpoint():
     return agent_config.config()
 
 
-@router.get("/overview", response_model=OverviewModel)
+@router.get("/overview", response_model=AgentOverviewModel)
 def overview_endpoint():
     """Trạng thái DB + số lượng kho / tài liệu / chunk / agent / hội thoại."""
     return _run(agent_config.overview)
@@ -112,24 +110,24 @@ def overview_endpoint():
 
 # ======================= Knowledge base =======================
 
-@router.get("/knowledge-bases", response_model=list[KnowledgeBaseModel])
+@router.get("/knowledge-bases", response_model=list[AgentKnowledgeBaseModel])
 def list_kbs_endpoint():
     return _run(agent_kb.list_kbs)
 
 
-@router.post("/knowledge-bases", response_model=KnowledgeBaseModel, status_code=201)
-def create_kb_endpoint(body: KnowledgeBaseCreateModel):
+@router.post("/knowledge-bases", response_model=AgentKnowledgeBaseModel, status_code=201)
+def create_kb_endpoint(body: AgentKnowledgeBaseCreateModel):
     """Tạo kho. Model embedding + cách chia chunk áp dụng cho mọi tài liệu trong kho."""
     return _run(agent_kb.create_kb, body)
 
 
-@router.get("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseModel)
+@router.get("/knowledge-bases/{kb_id}", response_model=AgentKnowledgeBaseModel)
 def get_kb_endpoint(kb_id: str):
     return _run(agent_kb.get_kb, kb_id)
 
 
-@router.patch("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseUpdateResultModel)
-def update_kb_endpoint(kb_id: str, body: KnowledgeBaseUpdateModel):
+@router.patch("/knowledge-bases/{kb_id}", response_model=AgentKnowledgeBaseUpdateResultModel)
+def update_kb_endpoint(kb_id: str, body: AgentKnowledgeBaseUpdateModel):
     """Đổi `embedding_model` / `chunk_size` / `chunk_overlap` → mọi tài liệu được xử lý lại."""
     return _run(agent_kb.update_kb, kb_id, body)
 
@@ -141,25 +139,25 @@ def delete_kb_endpoint(kb_id: str):
     return Response(status_code=204)
 
 
-@router.post("/knowledge-bases/{kb_id}/search", response_model=RetrievalModel)
-def search_kb_endpoint(kb_id: str, body: SearchRequestModel):
+@router.post("/knowledge-bases/{kb_id}/search", response_model=AgentRetrievalModel)
+def search_kb_endpoint(kb_id: str, body: AgentSearchRequestModel):
     """Thử Retrieval trong một kho — không gọi LLM."""
     return _run(agent_kb.search_kb, kb_id, body)
 
 
 # ======================= Tài liệu =======================
 
-@router.get("/knowledge-bases/{kb_id}/documents", response_model=list[DocumentModel])
+@router.get("/knowledge-bases/{kb_id}/documents", response_model=list[AgentDocumentModel])
 def list_documents_endpoint(kb_id: str):
     return _run(agent_kb.list_documents, kb_id)
 
 
 @router.post(
-    "/knowledge-bases/{kb_id}/documents", response_model=UploadResultModel, status_code=202
+    "/knowledge-bases/{kb_id}/documents", response_model=AgentUploadResultModel, status_code=202
 )
 def upload_documents_endpoint(
     kb_id: str,
-    files: list[UploadFile] = File(..., description="Một hoặc nhiều file pdf / docx / txt / md"),
+    files: list[UploadFile] = File(..., description="One or more pdf / docx / xlsx / txt / md files"),
 ):
     """
     Nhận file và trả về ngay (202). Tách chữ / chia chunk / embedding chạy nền —
@@ -168,13 +166,13 @@ def upload_documents_endpoint(
     return _run(agent_kb.upload_documents, kb_id, _read_files(files))
 
 
-@router.get("/documents/{document_id}/chunks", response_model=DocumentChunksModel)
+@router.get("/documents/{document_id}/chunks", response_model=AgentDocumentChunksModel)
 def document_chunks_endpoint(document_id: str):
     """Mọi chunk của tài liệu — đúng các đoạn được embedding và đưa vào prompt."""
     return _run(agent_kb.document_chunks, document_id)
 
 
-@router.post("/documents/{document_id}/reindex", response_model=DocumentModel, status_code=202)
+@router.post("/documents/{document_id}/reindex", response_model=AgentDocumentModel, status_code=202)
 def reindex_document_endpoint(document_id: str):
     """Xử lý lại tài liệu từ file gốc với cấu hình hiện tại của kho."""
     return _run(agent_kb.reindex_document, document_id)
@@ -188,23 +186,23 @@ def delete_document_endpoint(document_id: str):
 
 # ======================= Agent =======================
 
-@router.get("/agents", response_model=list[AgentModel])
+@router.get("/agents", response_model=list[AgentProfileModel])
 def list_agents_endpoint():
     return _run(agent_profiles.list_agents)
 
 
-@router.post("/agents", response_model=AgentModel, status_code=201)
-def create_agent_endpoint(body: AgentCreateModel):
+@router.post("/agents", response_model=AgentProfileModel, status_code=201)
+def create_agent_endpoint(body: AgentProfileCreateModel):
     return _run(agent_profiles.create_agent, body)
 
 
-@router.get("/agents/{agent_id}", response_model=AgentModel)
+@router.get("/agents/{agent_id}", response_model=AgentProfileModel)
 def get_agent_endpoint(agent_id: str):
     return _run(agent_profiles.get_agent, agent_id)
 
 
-@router.patch("/agents/{agent_id}", response_model=AgentModel)
-def update_agent_endpoint(agent_id: str, body: AgentUpdateModel):
+@router.patch("/agents/{agent_id}", response_model=AgentProfileModel)
+def update_agent_endpoint(agent_id: str, body: AgentProfileUpdateModel):
     return _run(agent_profiles.update_agent, agent_id, body)
 
 
@@ -215,8 +213,8 @@ def delete_agent_endpoint(agent_id: str):
     return Response(status_code=204)
 
 
-@router.post("/agents/{agent_id}/ask", response_model=AskResultModel)
-def ask_agent_endpoint(agent_id: str, body: AskRequestModel):
+@router.post("/agents/{agent_id}/ask", response_model=AgentAskResultModel)
+def ask_agent_endpoint(agent_id: str, body: AgentAskRequestModel):
     """
     Hỏi một câu và nhận câu trả lời JSON đầy đủ, **không lưu hội thoại**.
 
@@ -227,28 +225,28 @@ def ask_agent_endpoint(agent_id: str, body: AskRequestModel):
 
 # ======================= Hội thoại =======================
 
-@router.get("/conversations", response_model=list[ConversationModel])
+@router.get("/conversations", response_model=list[AgentConversationModel])
 def list_conversations_endpoint(
-    agent_id: str | None = Query(None, description="Chỉ lấy hội thoại của agent này"),
+    agent_id: str | None = Query(None, description="Only conversations of this agent"),
     limit: int = Query(50, ge=1, le=200),
 ):
     """Hội thoại mới cập nhật nhất trước."""
     return _run(agent_chat.list_conversations, agent_id, limit)
 
 
-@router.post("/conversations", response_model=ConversationModel, status_code=201)
-def create_conversation_endpoint(body: ConversationCreateModel):
+@router.post("/conversations", response_model=AgentConversationModel, status_code=201)
+def create_conversation_endpoint(body: AgentConversationCreateModel):
     return _run(agent_chat.create_conversation, body)
 
 
-@router.get("/conversations/{conversation_id}", response_model=ConversationDetailModel)
+@router.get("/conversations/{conversation_id}", response_model=AgentConversationDetailModel)
 def get_conversation_endpoint(conversation_id: str):
     """Hội thoại kèm mọi tin nhắn (câu trả lời có nguồn, prompt và thời gian trong `meta`)."""
     return _run(agent_chat.get_conversation, conversation_id)
 
 
-@router.patch("/conversations/{conversation_id}", response_model=ConversationModel)
-def rename_conversation_endpoint(conversation_id: str, body: ConversationUpdateModel):
+@router.patch("/conversations/{conversation_id}", response_model=AgentConversationModel)
+def rename_conversation_endpoint(conversation_id: str, body: AgentConversationUpdateModel):
     return _run(agent_chat.rename_conversation, conversation_id, body.title)
 
 
@@ -263,11 +261,11 @@ def delete_conversation_endpoint(conversation_id: str):
     responses={
         200: {
             "content": {"text/event-stream": {}},
-            "description": "SSE: message → context → delta… → done (lỗi LLM: error rồi done)",
+            "description": "SSE: message → context → delta… → done (on LLM failure: error, then done)",
         }
     },
 )
-def send_message_endpoint(conversation_id: str, body: MessageCreateModel):
+def send_message_endpoint(conversation_id: str, body: AgentMessageCreateModel):
     """
     Gửi câu hỏi và stream câu trả lời bằng Server-Sent Events. Câu hỏi và câu
     trả lời (kèm nguồn, prompt, thời gian) được lưu vào MongoDB.
@@ -277,9 +275,9 @@ def send_message_endpoint(conversation_id: str, body: MessageCreateModel):
 
 # ======================= Lab =======================
 
-@router.post("/chunk-preview", response_model=ChunkPreviewModel)
+@router.post("/chunk-preview", response_model=AgentChunkPreviewModel)
 def chunk_preview_endpoint(
-    file: UploadFile = File(..., description="Một file pdf / docx / txt / md"),
+    file: UploadFile = File(..., description="A single pdf / docx / xlsx / txt / md file"),
     chunk_size: int = Query(800, ge=200, le=4000),
     chunk_overlap: int = Query(150, ge=0, le=2000),
 ):
@@ -288,7 +286,7 @@ def chunk_preview_endpoint(
     return _run(agent_lab.preview_chunks, filename, raw, chunk_size, chunk_overlap)
 
 
-@router.post("/embed", response_model=EmbedResultModel)
-def embed_endpoint(body: EmbedRequestModel):
+@router.post("/embed", response_model=AgentEmbedResultModel)
+def embed_endpoint(body: AgentEmbedRequestModel):
     """Embedding Lab — token, vector đầy đủ và ma trận cosine của 1–8 câu."""
     return _run(agent_lab.embed_texts, body)

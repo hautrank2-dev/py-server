@@ -10,6 +10,23 @@ Tổng hợp các quy ước áp dụng cho toàn bộ project (Python / FastAPI
 - Có **type hints** cho tham số và giá trị trả về.
 - Có **docstring** cho module và hàm public.
 
+## 1a. Không tách hàm chỉ gọi một lần
+
+- Hàm private (`_ten_ham`) chỉ được gọi **đúng một chỗ** thì viết thẳng vào nơi gọi, không tách thành hàm riêng. Đọc code không phải nhảy qua lại giữa các hàm để theo một luồng xử lý.
+  ```python
+  # Không nên: _split_long chỉ được _split_pieces gọi, _split_pieces chỉ được chunk_text gọi
+  def chunk_text(text, size, overlap):
+      for joiner, piece in _split_pieces(text, size): ...
+
+  # Nên: viết thẳng vòng lặp trong chunk_text, dùng comment để đánh dấu từng bước
+  ```
+- Dùng comment ngắn để chia các bước trong hàm dài, thay vì tách hàm chỉ để đặt tên.
+- Chỉ tách hàm riêng khi:
+  - được gọi từ **2 chỗ trở lên**;
+  - là API public của module (gọi từ file khác, endpoint, hàm trong `__all__`);
+  - được truyền đi như giá trị (callback, `key=`, hàm chạy trong thread/executor);
+  - đệ quy.
+
 ## 2. Import
 
 - **Import module, không import hàm lẻ** — để đọc code biết ngay hàm đến từ đâu:
@@ -23,22 +40,8 @@ Tổng hợp các quy ước áp dụng cho toàn bộ project (Python / FastAPI
 ## 3. Kiến trúc thư mục
 
 - **Toàn bộ code nằm trong `src/`** (giống frontend). Chạy với `--app-dir src`.
-- Chia theo **tầng (layer)**, mỗi tầng một thư mục:
-
-  ```
-  src/
-  ├── main.py       # entrypoint: app + middleware + mount router
-  ├── api/          # router (định nghĩa endpoint)
-  ├── service/      # nghiệp vụ (xử lý logic)
-  ├── schemas/      # kiểu dữ liệu (Enum, model, NamedTuple)
-  └── web/          # vài trang demo nhỏ (templates + static), vd /monitor
-  ```
-
-- Giao diện chính nằm ở client Next.js riêng (`../util4us`); `web/` chỉ giữ vài
-  trang demo / giám sát nhỏ phục vụ thẳng từ server.
-
-- Mỗi file trong `api/` và `service/` đặt tên theo **domain/media**: `image.py`, sau này `video.py`.
-- **Single Responsibility**: tách module theo *lý do thay đổi* và *dependency*, không gộp bừa vì "cùng chủ đề". Việc nặng dependency (vd `rembg`) nên tách riêng khỏi việc nhẹ (vd Pillow) khi hợp lý.
+- Chia theo **tầng (layer)**: `api/` (router) → `service/` (nghiệp vụ) → `schemas/` (kiểu dữ liệu); `web/` chỉ giữ vài trang demo nhỏ, giao diện chính ở client Next.js `../util4us`.
+- Chi tiết cách tách file/thư mục trong từng tầng, quy ước đặt tên schema: xem `.claude/rules/structure.md`.
 
 ## 4. Quy ước API
 
@@ -52,9 +55,10 @@ Tổng hợp các quy ước áp dụng cho toàn bộ project (Python / FastAPI
 
 ## 5. Types / Schemas
 
-- Đặt kiểu dữ liệu trong `src/schemas/<domain>.py` (Enum, Pydantic model, NamedTuple); kiểu dùng chung mọi domain (vd `ErrorResponseModel`) đặt ở `src/schemas/common.py`.
+- Kiểu dữ liệu đặt trong `src/schemas/` (Enum, Pydantic model, NamedTuple); kiểu dùng chung mọi domain (vd `ErrorResponseModel`) ở `src/schemas/common.py`.
 - ⚠️ **KHÔNG đặt tên thư mục là `types`** — sẽ che module chuẩn `types` của Python (vì `src` nằm đầu `sys.path`) và làm hỏng app. Dùng `schemas`.
-- **Mỗi type phải có suffix theo loại:** `Enum` (enum), `Model` (Pydantic model), `Dto` (dữ liệu truyền/trả về), `Type` (kiểu khác). Ví dụ: `ImageFormatEnum`, `ErrorResponseModel`, `FileResultDto`.
+- **Mỗi type phải có suffix theo loại:** `Enum` (enum), `Model` (Pydantic model), `Dto` (dữ liệu truyền/trả về nội bộ), `Type` (kiểu khác). Ví dụ: `ImageFormatEnum`, `ErrorResponseModel`, `FileResultDto`.
+- Domain tách thành package (vd `agent`) thì mọi type thêm **prefix tên domain**: `AgentKnowledgeBaseModel` — xem `structure.md`.
 - Hàm service trả về kiểu có tên rõ ràng (vd `FileResultDto` thay cho tuple trần `(buf, str, str)`).
 
 ## 6. Môi trường & chạy

@@ -22,16 +22,18 @@ from bson import ObjectId
 from pymongo.database import Database
 
 from schemas.agent import (
-    ChunkHitModel,
-    EmbeddingModelEnum,
-    KbIndexDto,
-    RetrievalModel,
-    VectorSearchModeEnum,
+    AgentChunkHitModel,
+    AgentEmbeddingModelEnum,
+    AgentKbIndexDto,
+    AgentRetrievalModel,
+    AgentVectorSearchModeEnum,
 )
-from service import agent_db, agent_embedding
+from service.agent import clock as agent_clock
+from service.agent import db as agent_db
+from service.agent import embedding as agent_embedding
 
 _lock = threading.Lock()
-_cache: dict[str, KbIndexDto] = {}
+_cache: dict[str, AgentKbIndexDto] = {}
 
 
 def invalidate(kb_id: ObjectId) -> None:
@@ -43,7 +45,7 @@ def _ms(started: float) -> float:
     return (time.perf_counter() - started) * 1000
 
 
-def _local_index(db: Database, kb: dict) -> KbIndexDto:
+def _local_index(db: Database, kb: dict) -> AgentKbIndexDto:
     key = str(kb["_id"])
     revision = kb.get("revision", 0)
     with _lock:
@@ -51,7 +53,7 @@ def _local_index(db: Database, kb: dict) -> KbIndexDto:
     if cached is not None and cached.revision == revision:
         return cached
 
-    model = EmbeddingModelEnum(kb["embedding_model"])
+    model = AgentEmbeddingModelEnum(kb["embedding_model"])
     vector_key = agent_db.vector_key(model)
     chunk_ids: list[ObjectId] = []
     rows: list[list[float]] = []
@@ -67,7 +69,7 @@ def _local_index(db: Database, kb: dict) -> KbIndexDto:
 
     dim = agent_embedding.EMBEDDING_SPECS[model].dim
     matrix = np.asarray(rows, dtype=np.float32) if rows else np.zeros((0, dim), np.float32)
-    index = KbIndexDto(revision=revision, matrix=matrix, chunk_ids=chunk_ids)
+    index = AgentKbIndexDto(revision=revision, matrix=matrix, chunk_ids=chunk_ids)
     with _lock:
         _cache[key] = index
     return index
@@ -93,7 +95,7 @@ def _search_local(
 def _search_atlas(
     db: Database,
     kbs: list[dict],
-    model: EmbeddingModelEnum,
+    model: AgentEmbeddingModelEnum,
     query: np.ndarray,
     top_k: int,
 ) -> list[tuple[float, ObjectId, dict]]:
@@ -120,7 +122,7 @@ def _search_atlas(
 
 def search(
     db: Database, kbs: list[dict], query: str, top_k: int, min_score: float
-) -> RetrievalModel:
+) -> AgentRetrievalModel:
     """
     Tìm top-k chunk trên các kho, lọc theo `min_score`, xếp theo cosine giảm dần.
 
@@ -132,13 +134,13 @@ def search(
         min_score (float): ngưỡng cosine tối thiểu
 
     Returns:
-        RetrievalModel: hits kèm thời gian từng bước
+        AgentRetrievalModel: hits kèm thời gian từng bước
     """
     started = time.perf_counter()
     mode = agent_db.vector_mode()
-    by_model: dict[EmbeddingModelEnum, list[dict]] = defaultdict(list)
+    by_model: dict[AgentEmbeddingModelEnum, list[dict]] = defaultdict(list)
     for kb in kbs:
-        by_model[EmbeddingModelEnum(kb["embedding_model"])].append(kb)
+        by_model[AgentEmbeddingModelEnum(kb["embedding_model"])].append(kb)
 
     candidates: list[tuple[float, ObjectId, dict]] = []
     embed_ms = 0.0
@@ -146,11 +148,11 @@ def search(
     n_chunks = 0
     for model, group in by_model.items():
         step = time.perf_counter()
-        vector = agent_embedding.embed_query(query, model)
+        vector = agent_embedding.embed_query(agent_clock.expand_relative_dates(query), model)
         embed_ms += _ms(step)
 
         step = time.perf_counter()
-        if mode == VectorSearchModeEnum.atlas:
+        if mode == AgentVectorSearchModeEnum.atlas:
             candidates.extend(_search_atlas(db, group, model, vector, top_k))
         else:
             found, counted = _search_local(db, group, vector, top_k)
@@ -176,13 +178,13 @@ def search(
         )
     }
 
-    hits: list[ChunkHitModel] = []
+    hits: list[AgentChunkHitModel] = []
     for score, chunk_id, kb in candidates:
         chunk = chunk_docs.get(chunk_id)
         if chunk is None:  # chunk vừa bị xoá giữa 2 bước
             continue
         hits.append(
-            ChunkHitModel(
+            AgentChunkHitModel(
                 rank=len(hits) + 1,
                 kb_id=str(kb["_id"]),
                 kb_name=kb["name"],
@@ -196,7 +198,7 @@ def search(
             )
         )
 
-    return RetrievalModel(
+    return AgentRetrievalModel(
         mode=mode,
         models=list(by_model),
         n_chunks=n_chunks,

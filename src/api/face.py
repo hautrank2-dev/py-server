@@ -8,7 +8,7 @@ string để không lọt vào log/URL), chỉ dùng trong request, không lưu 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
 from schemas.face import FaceModelEnum, IndexResultModel, S3ConfigDto, SearchResultModel
-from schemas.image import ErrorResponseModel
+from schemas.common import ErrorResponseModel
 from service import face as face_service
 
 # Response lỗi dùng chung cho Swagger

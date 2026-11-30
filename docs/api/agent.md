@@ -96,14 +96,14 @@ curl -F "files=@chinh-sach.pdf" -F "files=@ghi-chu.md" \
   http://localhost:8000/api/agent/knowledge-bases/<kb_id>/documents
 ```
 
-File bị bỏ qua (kèm `reason`): đuôi không phải pdf/docx/txt/md, rỗng, > 20MB, hoặc trùng nội dung với tài liệu đã có trong kho. Tối đa 20 file mỗi lần.
+File bị bỏ qua (kèm `reason`): đuôi không phải pdf/docx/xlsx/txt/md, rỗng, > 20MB, hoặc trùng nội dung với tài liệu đã có trong kho. Tối đa 20 file mỗi lần.
 
 `Retrieval`:
 
 ```json
 {
   "mode": "local",
-  "models": ["e5-small"],
+  "models": ["minilm"],
   "n_chunks": 11,
   "embed_ms": 17.9,
   "search_ms": 0.4,

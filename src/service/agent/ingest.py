@@ -19,9 +19,10 @@ from pathlib import Path
 from bson import ObjectId
 from pymongo import ReturnDocument
 
-from schemas.agent import DocumentStatusEnum, EmbeddingModelEnum
-from service import agent_db, agent_document, agent_embedding
-
+from schemas.agent import AgentDocumentStatusEnum, AgentEmbeddingModelEnum
+from service.agent import db as agent_db
+from service.agent import document as agent_document
+from service.agent import embedding as agent_embedding
 logger = logging.getLogger(__name__)
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent-ingest")
@@ -68,10 +69,10 @@ def requeue_pending() -> None:
     try:
         db = agent_db.get_db()
         db.documents.update_many(
-            {"status": DocumentStatusEnum.processing.value},
-            {"$set": {"status": DocumentStatusEnum.queued.value}},
+            {"status": AgentDocumentStatusEnum.processing.value},
+            {"$set": {"status": AgentDocumentStatusEnum.queued.value}},
         )
-        for doc in db.documents.find({"status": DocumentStatusEnum.queued.value}, {"_id": 1}):
+        for doc in db.documents.find({"status": AgentDocumentStatusEnum.queued.value}, {"_id": 1}):
             enqueue(doc["_id"])
     except Exception:
         logger.exception("Cannot requeue pending documents")
@@ -89,7 +90,7 @@ def _process_safe(doc_id: ObjectId) -> None:
             agent_db.get_db().documents.update_one(
                 {"_id": doc_id},
                 {"$set": {
-                    "status": DocumentStatusEnum.error.value,
+                    "status": AgentDocumentStatusEnum.error.value,
                     "error": str(e)[:500],
                     "updated_at": agent_db.now(),
                 }},
@@ -102,9 +103,9 @@ def _process(doc_id: ObjectId) -> None:
     db = agent_db.get_db()
     # Nhận việc một cách nguyên tử: chỉ tài liệu còn `queued` mới được xử lý (tránh chạy 2 lần).
     doc = db.documents.find_one_and_update(
-        {"_id": doc_id, "status": DocumentStatusEnum.queued.value},
+        {"_id": doc_id, "status": AgentDocumentStatusEnum.queued.value},
         {"$set": {
-            "status": DocumentStatusEnum.processing.value,
+            "status": AgentDocumentStatusEnum.processing.value,
             "error": None,
             "updated_at": agent_db.now(),
         }},
@@ -117,7 +118,7 @@ def _process(doc_id: ObjectId) -> None:
         return
 
     started = time.perf_counter()
-    model = EmbeddingModelEnum(kb["embedding_model"])
+    model = AgentEmbeddingModelEnum(kb["embedding_model"])
     raw = Path(doc["storage_path"]).read_bytes()
     try:
         sections = agent_document.extract_sections(doc["filename"], raw)
@@ -125,7 +126,7 @@ def _process(doc_id: ObjectId) -> None:
         db.documents.update_one(
             {"_id": doc_id},
             {"$set": {
-                "status": DocumentStatusEnum.error.value,
+                "status": AgentDocumentStatusEnum.error.value,
                 "error": str(ve),
                 "updated_at": agent_db.now(),
             }},
@@ -155,7 +156,7 @@ def _process(doc_id: ObjectId) -> None:
     result = db.documents.update_one(
         {"_id": doc_id},
         {"$set": {
-            "status": DocumentStatusEnum.ready.value,
+            "status": AgentDocumentStatusEnum.ready.value,
             "error": None,
             "n_pages": max(pages) if pages else None,
             "n_chars": sum(len(s.text) for s in sections),

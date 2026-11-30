@@ -1,18 +1,21 @@
 """Cấu hình tĩnh (model embedding, provider LLM, giới hạn upload) và số liệu tổng quan."""
 from schemas.agent import (
     AgentConfigModel,
-    DocumentStatusEnum,
-    EmbeddingInfoModel,
-    OverviewCountsModel,
-    OverviewModel,
+    AgentDocumentStatusEnum,
+    AgentEmbeddingInfoModel,
+    AgentOverviewCountsModel,
+    AgentOverviewModel,
 )
-from service import agent_db, agent_document, agent_embedding, agent_kb, agent_llm, agent_profiles
-
-
+from service.agent import db as agent_db
+from service.agent import document as agent_document
+from service.agent import embedding as agent_embedding
+from service.agent import kb as agent_kb
+from service.agent import llm as agent_llm
+from service.agent import profiles as agent_profiles
 def config() -> AgentConfigModel:
     return AgentConfigModel(
         embeddings=[
-            EmbeddingInfoModel(
+            AgentEmbeddingInfoModel(
                 name=model,
                 repo=spec.repo,
                 dim=spec.dim,
@@ -30,18 +33,18 @@ def config() -> AgentConfigModel:
     )
 
 
-def overview() -> OverviewModel:
+def overview() -> AgentOverviewModel:
     database = agent_db.status()
     if not database.connected:
-        return OverviewModel(database=database, counts=None)
+        return AgentOverviewModel(database=database, counts=None)
     db = agent_db.get_db()
-    return OverviewModel(
+    return AgentOverviewModel(
         database=database,
-        counts=OverviewCountsModel(
+        counts=AgentOverviewCountsModel(
             knowledge_bases=db.knowledge_bases.count_documents({}),
             documents=db.documents.count_documents({}),
             documents_ready=db.documents.count_documents(
-                {"status": DocumentStatusEnum.ready.value}
+                {"status": AgentDocumentStatusEnum.ready.value}
             ),
             chunks=db.chunks.count_documents({}),
             agents=db.agents.count_documents({}),

@@ -11,16 +11,16 @@ import os
 from collections.abc import Iterator
 
 from schemas.agent import (
-    LlmProviderEnum,
-    LlmProviderInfoModel,
-    LlmProviderSpecDto,
-    LlmTargetDto,
+    AgentLlmProviderEnum,
+    AgentLlmProviderInfoModel,
+    AgentLlmProviderSpecDto,
+    AgentLlmTargetDto,
 )
 
 # Model mặc định là lựa chọn free tại thời điểm viết — danh sách free đổi thường xuyên,
 # kiểm tra lại trên trang của từng nhà cung cấp nếu bị lỗi "model not found".
-PROVIDER_SPECS: dict[LlmProviderEnum, LlmProviderSpecDto] = {
-    LlmProviderEnum.groq: LlmProviderSpecDto(
+PROVIDER_SPECS: dict[AgentLlmProviderEnum, AgentLlmProviderSpecDto] = {
+    AgentLlmProviderEnum.groq: AgentLlmProviderSpecDto(
         base_url="https://api.groq.com/openai/v1",
         env_key="GROQ_API_KEY",
         default_model="openai/gpt-oss-120b",
@@ -30,40 +30,40 @@ PROVIDER_SPECS: dict[LlmProviderEnum, LlmProviderSpecDto] = {
             "llama-3.3-70b-versatile",
             "qwen/qwen3-32b",
         ),
-        note="Free tier, rất nhanh. Giới hạn token/phút thấp — giữ top_k nhỏ.",
+        note="Free tier, very fast. Low tokens-per-minute limit, so keep top_k small.",
     ),
-    LlmProviderEnum.gemini: LlmProviderSpecDto(
+    AgentLlmProviderEnum.gemini: AgentLlmProviderSpecDto(
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         env_key="GEMINI_API_KEY",
         default_model="gemini-flash-latest",
         suggested_models=("gemini-flash-latest", "gemini-flash-lite-latest"),
-        note="Free tier tiếng Việt tốt; dữ liệu gói free được Google dùng để cải thiện sản phẩm.",
+        note="Generous free tier; Google may use free-tier data to improve its products.",
     ),
-    LlmProviderEnum.openrouter: LlmProviderSpecDto(
+    AgentLlmProviderEnum.openrouter: AgentLlmProviderSpecDto(
         base_url="https://openrouter.ai/api/v1",
         env_key="OPENROUTER_API_KEY",
         default_model="openrouter/free",
         suggested_models=("openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"),
-        note="Một key dùng nhiều model :free; giới hạn khoảng 50 request/ngày.",
+        note="One key for many :free models; about 50 requests per day.",
     ),
-    LlmProviderEnum.ollama: LlmProviderSpecDto(
+    AgentLlmProviderEnum.ollama: AgentLlmProviderSpecDto(
         base_url="http://localhost:11434/v1",
         env_key=None,
         default_model="qwen2.5:3b",
         suggested_models=("qwen2.5:3b", "qwen3.5:2b", "gemma4:e4b", "llama3.2:3b"),
-        note="Chạy local, riêng tư. Cần cài Ollama và `ollama pull` model trước.",
+        note="Runs locally and privately. Install Ollama and `ollama pull` the model first.",
     ),
 }
 
 
-def _env(provider: LlmProviderEnum, name: str) -> str:
+def _env(provider: AgentLlmProviderEnum, name: str) -> str:
     return os.getenv(f"{provider.value.upper()}_{name}", "").strip()
 
 
-def provider_infos() -> list[LlmProviderInfoModel]:
+def provider_infos() -> list[AgentLlmProviderInfoModel]:
     """Thông tin các nhà cung cấp, kèm đã có API key hay chưa (không trả key)."""
     return [
-        LlmProviderInfoModel(
+        AgentLlmProviderInfoModel(
             name=provider,
             base_url=_env(provider, "BASE_URL") or spec.base_url,
             default_model=_env(provider, "MODEL") or spec.default_model,
@@ -76,7 +76,7 @@ def provider_infos() -> list[LlmProviderInfoModel]:
     ]
 
 
-def resolve(provider: LlmProviderEnum, model: str = "") -> LlmTargetDto:
+def resolve(provider: AgentLlmProviderEnum, model: str = "") -> AgentLlmTargetDto:
     """
     Chọn nhà cung cấp + model cho một request.
 
@@ -92,7 +92,7 @@ def resolve(provider: LlmProviderEnum, model: str = "") -> LlmTargetDto:
             )
     else:
         api_key = "ollama"  # Ollama không kiểm tra key nhưng SDK bắt buộc có
-    return LlmTargetDto(
+    return AgentLlmTargetDto(
         provider=provider,
         base_url=_env(provider, "BASE_URL") or spec.base_url,
         api_key=api_key,
@@ -101,7 +101,7 @@ def resolve(provider: LlmProviderEnum, model: str = "") -> LlmTargetDto:
 
 
 def stream_chat(
-    target: LlmTargetDto, messages: list[dict], temperature: float
+    target: AgentLlmTargetDto, messages: list[dict], temperature: float
 ) -> Iterator[str]:
     """Gọi Chat Completions dạng stream, yield từng đoạn chữ của câu trả lời."""
     from openai import OpenAI
@@ -118,13 +118,13 @@ def stream_chat(
             yield event.choices[0].delta.content
 
 
-def describe_error(err: Exception, target: LlmTargetDto) -> str:
+def describe_error(err: Exception, target: AgentLlmTargetDto) -> str:
     """Thông báo lỗi đọc được cho các lỗi thường gặp khi gọi LLM."""
     import openai
 
     name = f"{target.provider.value} ({target.model})"
     if isinstance(err, openai.APIConnectionError):
-        hint = " — is Ollama running? Try `ollama serve`." if target.provider == LlmProviderEnum.ollama else ""
+        hint = " — is Ollama running? Try `ollama serve`." if target.provider == AgentLlmProviderEnum.ollama else ""
         return f"Cannot connect to {target.base_url}{hint}"
     if isinstance(err, openai.AuthenticationError):
         return f"API key rejected by {name}"

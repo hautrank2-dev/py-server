@@ -5,3 +5,6 @@ cache/
 lfw-test-data/
 .env
 storage/
+
+# File khoá tạm của Word/Excel khi đang mở tài liệu
+~$*
