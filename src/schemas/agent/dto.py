@@ -59,3 +59,18 @@ class AgentPreparedTurnDto(NamedTuple):
     retrieval: "AgentRetrievalModel | None"  # None nếu agent không gắn kho nào
     messages: list[dict]                # prompt đầy đủ gửi cho LLM
     temperature: float
+    data_sources: list[dict]            # record data source agent được truy vấn; rỗng = không có tool
+
+
+class AgentLlmToolDto(NamedTuple):
+    """Một tool khai báo cho LLM (trung lập: claude.py / openai_compat.py tự đổi sang định dạng riêng)."""
+    name: str
+    description: str
+    input_schema: dict  # JSON Schema của input
+
+
+class AgentToolOutcomeDto(NamedTuple):
+    """Kết quả chạy một tool: chữ gửi lại cho LLM + bản ghi để hiện trên UI."""
+    content: str
+    is_error: bool
+    call: dict  # AgentToolCallModel dạng JSON

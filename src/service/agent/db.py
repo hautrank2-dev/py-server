@@ -5,7 +5,7 @@ Biến môi trường (file py-server/.env):
   (Atlas free M0) hoặc `mongodb://localhost:27017`. Dùng `mongomock://` để chạy thử
   hoàn toàn trong RAM, không cần cài MongoDB (mất dữ liệu khi restart server).
 - MONGODB_DB: tên database, mặc định `ai4us_agent`.
-- AGENT_VECTOR_SEARCH: `local` (mặc định) hoặc `atlas` — xem service/agent/retrieval.py.
+- AGENT_VECTOR_SEARCH: `local` (mặc định) hoặc `atlas` — xem service/agent/rag/retrieval.py.
 
 Collections: knowledge_bases, documents, chunks, agents, conversations, messages.
 Client được tạo lười ở lần gọi đầu; kết nối lỗi thì lần gọi sau thử lại.
@@ -94,6 +94,7 @@ def _ensure_indexes(db: Database) -> None:
     db.conversations.create_index([("agent_id", ASCENDING), ("updated_at", DESCENDING)])
     db.conversations.create_index([("updated_at", DESCENDING)])
     db.messages.create_index([("conversation_id", ASCENDING), ("created_at", ASCENDING)])
+    db.data_sources.create_index([("updated_at", DESCENDING)])
 
 
 def get_db() -> Database:

@@ -6,6 +6,7 @@ Các thực thể (mỗi cái một collection):
 - Chunk: một đoạn của tài liệu kèm vector — đơn vị được truy xuất
 - Agent: cấu hình một trợ lý: LLM, system prompt, các kho được phép đọc, tham số Retrieval
 - Conversation / Message: lịch sử hỏi đáp với một agent (trang QA)
+- DataSource: database ngoài (MongoDB / PostgreSQL / MySQL) agent được truy vấn chỉ đọc
 
 Quy ước đặt tên: mọi type có prefix `Agent` và suffix theo loại — Enum / Dto / Model / Type.
 Mỗi nhóm một file trong package này; `__init__` re-export để import gọn:
@@ -16,6 +17,7 @@ from schemas.agent.enums import (
     AgentLlmProviderEnum,
     AgentDocumentStatusEnum,
     AgentVectorSearchModeEnum,
+    AgentDataSourceTypeEnum,
 )
 from schemas.agent.dto import (
     AgentEmbeddingSpecDto,
@@ -25,9 +27,13 @@ from schemas.agent.dto import (
     AgentChunkDto,
     AgentKbIndexDto,
     AgentPreparedTurnDto,
+    AgentLlmToolDto,
+    AgentToolOutcomeDto,
 )
 from schemas.agent.config import (
     AgentEmbeddingInfoModel,
+    AgentLlmModelsModel,
+    AgentLlmPromptPresetModel,
     AgentLlmProviderInfoModel,
     AgentDatabaseStatusModel,
     AgentConfigModel,
@@ -69,6 +75,18 @@ from schemas.agent.conversation import (
     AgentMessageModel,
     AgentConversationDetailModel,
     AgentMessageCreateModel,
+)
+from schemas.agent.data_source import (
+    AgentDataSourceTableModel,
+    AgentDataSourceFieldModel,
+    AgentDataSourceTableSchemaModel,
+    AgentDataSourceBaseModel,
+    AgentDataSourceCreateModel,
+    AgentDataSourceUpdateModel,
+    AgentDataSourceModel,
+    AgentDataSourceProbeRequestModel,
+    AgentDataSourceProbeModel,
+    AgentToolCallModel,
 )
 from schemas.agent.lab import (
     AgentChunkPreviewModel,

@@ -28,6 +28,21 @@ class AgentLlmProviderInfoModel(BaseModel):
     note: str
 
 
+class AgentLlmPromptPresetModel(BaseModel):
+    """Mẫu system prompt theo phòng ban — client hiện thành chip."""
+    id: str
+    label: str
+    prompt: str
+
+
+class AgentLlmModelsModel(BaseModel):
+    """Model đang có trên một server LLM (gọi GET <base_url>/models)."""
+    provider: AgentLlmProviderEnum
+    base_url: str
+    models: list[str]
+    error: str | None = None  # không kết nối được / URL sai — client vẫn cho nhập tay
+
+
 class AgentDatabaseStatusModel(BaseModel):
     configured: bool               # có MONGODB_URI chưa
     connected: bool
@@ -43,9 +58,12 @@ class AgentConfigModel(BaseModel):
     providers: list[AgentLlmProviderInfoModel]
     database: AgentDatabaseStatusModel
     default_system_prompt: str
+    prompt_presets: list[AgentLlmPromptPresetModel]
     max_files: int
     max_file_mb: int
     supported_exts: list[str]
+    # Data source tắt mặc định: server deploy công khai không nên giữ URI database của ai.
+    data_sources_enabled: bool
 
 
 class AgentOverviewCountsModel(BaseModel):

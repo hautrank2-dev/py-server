@@ -12,7 +12,7 @@ Trả lời bằng tiếng Việt. Giữ nguyên các thay đổi chưa commit k
 ## Stack
 
 Python 3.13 (venv `.venv`), FastAPI, Pydantic v2, pymongo, sentence-transformers,
-Pillow, rembg, insightface. Docker dùng Python 3.12. Không có test runner.
+Pillow, rembg, insightface, openai + anthropic (gọi LLM). Docker dùng Python 3.12. Không có test runner.
 
 ## Rules
 

@@ -26,7 +26,7 @@ from pymongo.operations import SearchIndexModel  # noqa: E402
 
 from schemas.agent import AgentEmbeddingModelEnum  # noqa: E402
 from service.agent import db as agent_db  # noqa: E402
-from service.agent import embedding as agent_embedding  # noqa: E402
+from service.agent.ingestion import embedding as agent_embedding  # noqa: E402
 
 
 def main() -> None:

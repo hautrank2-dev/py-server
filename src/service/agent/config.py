@@ -6,9 +6,10 @@ from schemas.agent import (
     AgentOverviewCountsModel,
     AgentOverviewModel,
 )
+from service.agent import data_sources as agent_data_sources
 from service.agent import db as agent_db
-from service.agent import document as agent_document
-from service.agent import embedding as agent_embedding
+from service.agent.ingestion import extract as agent_extract
+from service.agent.ingestion import embedding as agent_embedding
 from service.agent import kb as agent_kb
 from service.agent import llm as agent_llm
 from service.agent import profiles as agent_profiles
@@ -27,9 +28,11 @@ def config() -> AgentConfigModel:
         providers=agent_llm.provider_infos(),
         database=agent_db.status(),
         default_system_prompt=agent_profiles.DEFAULT_SYSTEM_PROMPT,
+        prompt_presets=agent_profiles.PROMPT_PRESETS,
         max_files=agent_kb.MAX_FILES,
         max_file_mb=agent_kb.MAX_FILE_MB,
-        supported_exts=sorted(agent_document.SUPPORTED_EXTS),
+        supported_exts=sorted(agent_extract.SUPPORTED_EXTS),
+        data_sources_enabled=agent_data_sources.enabled(),
     )
 
 

@@ -21,7 +21,7 @@ Git history và nghỉ phép được sinh **tương đối so với "hôm nay"*
 **2026-11-30** (thứ Hai): "yesterday" = 2026-11-29, "last week" = 23–29/11/2026.
 
 Server đưa ngày hôm nay vào prompt và tự thêm ngày cụ thể vào câu truy vấn khi gặp
-"yesterday", "last week"… (`src/service/agent/clock.py`). Demo vào ngày khác thì chọn một trong hai:
+"yesterday", "last week"… (`src/service/agent/rag/clock.py`). Demo vào ngày khác thì chọn một trong hai:
 
 - Sinh lại dữ liệu cho ngày demo: `python scripts/make_agent_demo_docs.py samples/agent-demo/docs` (cần `pip install fpdf2`), rồi upload lại.
 - Hoặc giữ dữ liệu và cố định ngày: thêm `AGENT_TODAY=2026-11-30` vào `py-server/.env`, restart server.
@@ -29,8 +29,8 @@ Server đưa ngày hôm nay vào prompt và tự thêm ngày cụ thể vào câ
 ## Dựng demo
 
 1. Tạo knowledge base **HauWorks** (`bge-base-en`, chunk_size 800, overlap 150), upload cả 7 file. Mất khoảng 20 giây trên CPU.
-2. Tạo agent **HauWorks assistant** (temperature 0.2, **top_k 5**) gắn kho trên. Cần API key của ít nhất một provider (Groq / Gemini / OpenRouter) trong `py-server/.env`, hoặc dùng Ollama.
-3. Hỏi ở `/qa`, mở **sources** và **Prompt** sau mỗi câu trả lời.
+2. Tạo agent **HauWorks assistant** (temperature 0.2, **top_k 5**) gắn kho trên. Cần API key của ít nhất một provider (Groq / Gemini / OpenRouter) trong `py-server/.env`, hoặc LLM local (`AGENT_URL` / `AGENT_MODEL`, Ollama).
+3. Hỏi ở `/agent/qa` (mục **Q&A** trong sidebar), mở **sources** và **Prompt** sau mỗi câu trả lời.
 
 ## 1. Git history và bug
 

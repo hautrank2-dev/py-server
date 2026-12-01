@@ -1,9 +1,11 @@
 """Hỏi đáp với agent: chuẩn bị prompt (Retrieval + lịch sử), gọi LLM, lưu hội thoại.
 
 Một lượt trả lời:
-1. `prepare_turn`: chọn LLM, Retrieval trên các kho của agent, ghép prompt.
+1. `prepare_turn`: chọn LLM, Retrieval trên các kho của agent, ghép prompt. Agent có data
+   source thì thêm mô tả các database vào system prompt và bật tool truy vấn.
    Lỗi cấu hình (thiếu API key…) ném ValueError trước khi ghi gì vào DB.
-2. `stream_turn`: gọi LLM dạng stream, phát event context → delta… → done | error.
+2. `stream_turn`: gọi LLM dạng stream, phát event context → (delta | tool_start | tool_result)…
+   → done | error.
 3. `send_message` bọc 2 bước trên: lưu câu hỏi, stream Server-Sent Events về client,
    rồi lưu câu trả lời kèm nguồn + prompt + thời gian (kể cả khi lỗi / bị dừng).
 `ask` dùng cùng lõi nhưng không lưu gì — để tích hợp agent vào ứng dụng khác.
@@ -26,11 +28,13 @@ from schemas.agent import (
     AgentPreparedTurnDto,
     AgentRetrievalModel,
 )
-from service.agent import clock as agent_clock
+from service.agent.rag import clock as agent_clock
+from service.agent import data_sources as agent_data_sources
 from service.agent import db as agent_db
 from service.agent import llm as agent_llm
 from service.agent import profiles as agent_profiles
-from service.agent import retrieval as agent_retrieval
+from service.agent.rag import retrieval as agent_retrieval
+from service.agent.rag import tools as agent_tools
 
 HISTORY_CHARS = 4000
 TITLE_CHARS = 60
@@ -52,19 +56,30 @@ def _context_block(retrieval: AgentRetrievalModel) -> str:
     return f"<context>\n{body}\n</context>"
 
 
-def prepare_turn(agent: dict, question: str, history: list[dict]) -> AgentPreparedTurnDto:
+def prepare_turn(
+    agent: dict,
+    question: str,
+    history: list[dict],
+    provider: AgentLlmProviderEnum | None = None,
+    model: str = "",
+) -> AgentPreparedTurnDto:
     """
     Chọn LLM, chạy Retrieval trên các kho của agent và ghép prompt hoàn chỉnh.
+    `provider` / `model` đổi LLM cho riêng lượt này (so sánh model trên cùng agent);
+    knowledge base, prompt và tham số Retrieval vẫn là của agent.
 
     Raises:
-        ValueError: provider chưa có API key
+        ValueError: provider chưa có API key, LLM ngoài thiếu URL / model
     """
-    target = agent_llm.resolve(AgentLlmProviderEnum(agent["provider"]), agent.get("model", ""))
+    if provider is None:
+        provider, model = AgentLlmProviderEnum(agent["provider"]), agent.get("model", "")
+    # LLM ngoài chỉ dùng được URL đã lưu trên agent — client không gửi URL tuỳ ý theo từng câu.
+    target = agent_llm.resolve(provider, model, agent.get("base_url", ""))
 
+    db = agent_db.get_db()
     retrieval = None
     kb_ids = agent.get("knowledge_base_ids", [])
     if kb_ids:
-        db = agent_db.get_db()
         kbs = list(db.knowledge_bases.find({"_id": {"$in": kb_ids}}))
         if kbs:
             retrieval = agent_retrieval.search(
@@ -80,8 +95,18 @@ def prepare_turn(agent: dict, question: str, history: list[dict]) -> AgentPrepar
     else:
         parts.append(question)
     user_content = "\n\n".join(parts)
+    # Data source chỉ dùng khi server bật tính năng (tắt thì agent trả lời như chỉ có tài liệu).
+    source_ids = agent.get("data_source_ids", [])
+    data_sources = (
+        list(db.data_sources.find({"_id": {"$in": source_ids}}))
+        if source_ids and agent_data_sources.enabled()
+        else []
+    )
+    system = agent["system_prompt"]
+    if data_sources:
+        system += "\n\n" + agent_tools.system_section(data_sources)
     messages = [
-        {"role": "system", "content": agent["system_prompt"]},
+        {"role": "system", "content": system},
         *({"role": m["role"], "content": m["content"][:HISTORY_CHARS]} for m in recent),
         {"role": "user", "content": user_content},
     ]
@@ -90,11 +115,12 @@ def prepare_turn(agent: dict, question: str, history: list[dict]) -> AgentPrepar
         retrieval=retrieval,
         messages=messages,
         temperature=agent.get("temperature", 0.2),
+        data_sources=data_sources,
     )
 
 
 def stream_turn(prepared: AgentPreparedTurnDto) -> Iterator[tuple[str, dict]]:
-    """Phát (event, data): context → delta… → done | error."""
+    """Phát (event, data): context → (delta | tool_start | tool_result)… → done | error."""
     yield "context", {
         "provider": prepared.target.provider.value,
         "model": prepared.target.model,
@@ -103,19 +129,30 @@ def stream_turn(prepared: AgentPreparedTurnDto) -> Iterator[tuple[str, dict]]:
     }
     started = time.perf_counter()
     try:
-        for text in agent_llm.stream_chat(prepared.target, prepared.messages, prepared.temperature):
-            yield "delta", {"text": text}
+        sources = prepared.data_sources
+        yield from agent_llm.stream_chat(
+            prepared.target,
+            prepared.messages,
+            prepared.temperature,
+            agent_tools.build_tools(sources) if sources else None,
+            (lambda name, tool_input: agent_tools.execute(sources, name, tool_input))
+            if sources
+            else None,
+        )
     except Exception as e:
         yield "error", {"detail": agent_llm.describe_error(e, prepared.target)}
         return
     yield "done", {"llm_ms": round((time.perf_counter() - started) * 1000, 1)}
 
 
-def _meta(prepared: AgentPreparedTurnDto, llm_ms: float | None) -> AgentMessageMetaModel:
+def _meta(
+    prepared: AgentPreparedTurnDto, llm_ms: float | None, tool_calls: list[dict]
+) -> AgentMessageMetaModel:
     return AgentMessageMetaModel(
         provider=prepared.target.provider,
         model=prepared.target.model,
         retrieval=prepared.retrieval,
+        tool_calls=tool_calls,
         prompt=prepared.messages,
         llm_ms=llm_ms,
         temperature=prepared.temperature,
@@ -239,7 +276,12 @@ def _insert_message(conv_id: ObjectId, role: str, content: str, **extra) -> Agen
     return _message_model(record)
 
 
-def send_message(conversation_id: str, content: str) -> Iterator[str]:
+def send_message(
+    conversation_id: str,
+    content: str,
+    provider: AgentLlmProviderEnum | None = None,
+    model: str = "",
+) -> Iterator[str]:
     """
     Lưu câu hỏi, chạy RAG, stream câu trả lời và lưu lại.
 
@@ -263,7 +305,7 @@ def send_message(conversation_id: str, content: str) -> Iterator[str]:
             {"conversation_id": conv["_id"]}, {"role": 1, "content": 1, "status": 1}
         ).sort("created_at", 1)
     )
-    prepared = prepare_turn(agent, question, _completed_pairs(previous))
+    prepared = prepare_turn(agent, question, _completed_pairs(previous), provider, model)
 
     user_message = _insert_message(conv["_id"], "user", question, status="done")
     if not conv.get("title"):
@@ -273,11 +315,13 @@ def send_message(conversation_id: str, content: str) -> Iterator[str]:
 
     def events() -> Iterator[str]:
         yield _sse("message", user_message.model_dump(mode="json"))
-        answer, status, error, llm_ms = "", "done", None, None
+        answer, status, error, llm_ms, tool_calls = "", "done", None, None, []
         try:
             for event, data in stream_turn(prepared):
                 if event == "delta":
                     answer += data["text"]
+                elif event == "tool_result":
+                    tool_calls.append(data)
                 elif event == "error":
                     status, error = "error", data["detail"]
                 elif event == "done":
@@ -288,12 +332,12 @@ def send_message(conversation_id: str, content: str) -> Iterator[str]:
             # Client ngắt kết nối giữa chừng: vẫn lưu phần đã viết được.
             _insert_message(
                 conv["_id"], "assistant", answer, status="stopped", error=None,
-                meta=_meta(prepared, llm_ms).model_dump(mode="json"),
+                meta=_meta(prepared, llm_ms, tool_calls).model_dump(mode="json"),
             )
             raise
         saved = _insert_message(
             conv["_id"], "assistant", answer, status=status, error=error,
-            meta=_meta(prepared, llm_ms).model_dump(mode="json"),
+            meta=_meta(prepared, llm_ms, tool_calls).model_dump(mode="json"),
         )
         yield _sse("done", {"message": saved.model_dump(mode="json")})
 
@@ -312,11 +356,13 @@ def ask(agent_id: str, body: AgentAskRequestModel) -> AgentAskResultModel:
     """
     agent = agent_profiles.get_agent_record(agent_id)
     history = [m.model_dump() for m in body.history]
-    prepared = prepare_turn(agent, body.question.strip(), history)
-    answer, llm_ms = "", 0.0
+    prepared = prepare_turn(agent, body.question.strip(), history, body.provider, body.model)
+    answer, llm_ms, tool_calls = "", 0.0, []
     for event, data in stream_turn(prepared):
         if event == "delta":
             answer += data["text"]
+        elif event == "tool_result":
+            tool_calls.append(data)
         elif event == "error":
             raise LlmCallError(data["detail"])
         elif event == "done":
@@ -326,6 +372,7 @@ def ask(agent_id: str, body: AgentAskRequestModel) -> AgentAskResultModel:
         provider=prepared.target.provider,
         model=prepared.target.model,
         sources=prepared.retrieval.hits if prepared.retrieval else [],
+        tool_calls=tool_calls,
         retrieval_ms=prepared.retrieval.elapsed_ms if prepared.retrieval else 0.0,
         llm_ms=llm_ms,
     )

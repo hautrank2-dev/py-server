@@ -7,7 +7,8 @@ pymongo là driver đồng bộ — FastAPI chạy hàm `def` trong threadpool n
 chặn event loop.
 
 Lỗi được chuẩn hoá thành JSON `{ "detail": ... }`:
-400 dữ liệu sai · 404 không tồn tại · 502 LLM báo lỗi · 503 chưa cấu hình / mất kết nối MongoDB.
+400 dữ liệu sai · 403 tính năng tắt trên server · 404 không tồn tại · 502 LLM báo lỗi ·
+503 chưa cấu hình / mất kết nối MongoDB.
 """
 from collections.abc import Callable
 from typing import TypeVar
@@ -28,6 +29,11 @@ from schemas.agent import (
     AgentConversationDetailModel,
     AgentConversationModel,
     AgentConversationUpdateModel,
+    AgentDataSourceCreateModel,
+    AgentDataSourceModel,
+    AgentDataSourceProbeModel,
+    AgentDataSourceProbeRequestModel,
+    AgentDataSourceUpdateModel,
     AgentDocumentChunksModel,
     AgentDocumentModel,
     AgentEmbedRequestModel,
@@ -36,6 +42,8 @@ from schemas.agent import (
     AgentKnowledgeBaseModel,
     AgentKnowledgeBaseUpdateModel,
     AgentKnowledgeBaseUpdateResultModel,
+    AgentLlmModelsModel,
+    AgentLlmProviderEnum,
     AgentMessageCreateModel,
     AgentOverviewModel,
     AgentRetrievalModel,
@@ -43,15 +51,17 @@ from schemas.agent import (
     AgentUploadResultModel,
 )
 from schemas.common import ErrorResponseModel
-from service.agent import chat as agent_chat
+from service.agent.rag import chat as agent_chat
 from service.agent import config as agent_config
+from service.agent import data_sources as agent_data_sources
 from service.agent import db as agent_db
 from service.agent import kb as agent_kb
 from service.agent import lab as agent_lab
+from service.agent import llm as agent_llm
 from service.agent import profiles as agent_profiles
 
 ERROR_RESPONSES = {
-    code: {"model": ErrorResponseModel} for code in (400, 404, 500, 502, 503)
+    code: {"model": ErrorResponseModel} for code in (400, 403, 404, 500, 502, 503)
 }
 
 router = APIRouter(prefix="/agent", tags=["agent"], responses=ERROR_RESPONSES)
@@ -71,6 +81,8 @@ def _run(fn: Callable[..., T], *args) -> T:
         raise HTTPException(status_code=503, detail=f"MongoDB error: {e}")
     except agent_chat.LlmCallError as e:
         raise HTTPException(status_code=502, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
@@ -100,6 +112,18 @@ def _sse_response(events) -> StreamingResponse:
 def config_endpoint():
     """Model embedding, provider LLM (đã có key chưa), trạng thái MongoDB, giới hạn upload."""
     return agent_config.config()
+
+
+@router.get("/llm-models", response_model=AgentLlmModelsModel)
+def llm_models_endpoint(
+    provider: AgentLlmProviderEnum = Query(AgentLlmProviderEnum.ollama),
+    base_url: str = Query("", max_length=500, description="Bắt buộc khi provider = custom"),
+):
+    """
+    Model chat đang có trên server LLM: Ollama / LLM ngoài hỏi thẳng GET <url>/models,
+    provider cloud trả danh sách gợi ý. Lỗi kết nối nằm trong `error`, không trả 5xx.
+    """
+    return agent_llm.list_models(provider, base_url)
 
 
 @router.get("/overview", response_model=AgentOverviewModel)
@@ -223,6 +247,50 @@ def ask_agent_endpoint(agent_id: str, body: AgentAskRequestModel):
     return _run(agent_chat.ask, agent_id, body)
 
 
+# ======================= Data source =======================
+
+@router.get("/data-sources", response_model=list[AgentDataSourceModel])
+def list_data_sources_endpoint():
+    """Database ngoài agent được truy vấn. URI chỉ trả bản đã che mật khẩu (`uri_masked`)."""
+    return _run(agent_data_sources.list_data_sources)
+
+
+@router.post("/data-sources/probe", response_model=AgentDataSourceProbeModel)
+def probe_data_source_endpoint(body: AgentDataSourceProbeRequestModel):
+    """Kết nối thử và liệt kê database + bảng / collection để chọn trên form."""
+    return _run(agent_data_sources.probe, body)
+
+
+@router.post("/data-sources", response_model=AgentDataSourceModel, status_code=201)
+def create_data_source_endpoint(body: AgentDataSourceCreateModel):
+    """Lưu data source: kết nối thử và đọc schema các bảng được phép trước khi lưu."""
+    return _run(agent_data_sources.create_data_source, body)
+
+
+@router.get("/data-sources/{source_id}", response_model=AgentDataSourceModel)
+def get_data_source_endpoint(source_id: str):
+    return _run(agent_data_sources.get_data_source, source_id)
+
+
+@router.patch("/data-sources/{source_id}", response_model=AgentDataSourceModel)
+def update_data_source_endpoint(source_id: str, body: AgentDataSourceUpdateModel):
+    """Bỏ trống `uri` để giữ URI đã lưu. Đổi URI / database / bảng thì đọc lại schema."""
+    return _run(agent_data_sources.update_data_source, source_id, body)
+
+
+@router.post("/data-sources/{source_id}/refresh-schema", response_model=AgentDataSourceModel)
+def refresh_data_source_schema_endpoint(source_id: str):
+    """Đọc lại schema các bảng (sau khi database đổi cấu trúc)."""
+    return _run(agent_data_sources.refresh_schema, source_id)
+
+
+@router.delete("/data-sources/{source_id}", status_code=204)
+def delete_data_source_endpoint(source_id: str):
+    """Xoá data source và gỡ khỏi các agent đang dùng (database ngoài không bị đụng tới)."""
+    _run(agent_data_sources.delete_data_source, source_id)
+    return Response(status_code=204)
+
+
 # ======================= Hội thoại =======================
 
 @router.get("/conversations", response_model=list[AgentConversationModel])
@@ -261,7 +329,8 @@ def delete_conversation_endpoint(conversation_id: str):
     responses={
         200: {
             "content": {"text/event-stream": {}},
-            "description": "SSE: message → context → delta… → done (on LLM failure: error, then done)",
+            "description": "SSE: message → context → (delta | tool_start | tool_result)… → done "
+            "(on LLM failure: error, then done)",
         }
     },
 )
@@ -270,7 +339,9 @@ def send_message_endpoint(conversation_id: str, body: AgentMessageCreateModel):
     Gửi câu hỏi và stream câu trả lời bằng Server-Sent Events. Câu hỏi và câu
     trả lời (kèm nguồn, prompt, thời gian) được lưu vào MongoDB.
     """
-    return _sse_response(_run(agent_chat.send_message, conversation_id, body.content))
+    return _sse_response(
+        _run(agent_chat.send_message, conversation_id, body.content, body.provider, body.model)
+    )
 
 
 # ======================= Lab =======================

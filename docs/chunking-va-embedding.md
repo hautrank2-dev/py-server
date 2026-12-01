@@ -33,10 +33,10 @@ flowchart TB
 
 | Bước | Đầu vào → đầu ra | Có dùng AI? | Code |
 |---|---|---|---|
-| Extract | file (bytes) → `list[AgentSectionDto]` | Không | `document.py` · `extract_sections()` |
-| Chunking | section → `list[AgentChunkDto]` | Không | `document.py` · `chunk_sections()` |
-| Embedding | chữ → ma trận số `(N, 768)` | **Có** | `embedding.py` · `embed_passages()` |
-| Lưu | chunk + vector → MongoDB | Không | `ingest.py` · `_process()` |
+| Extract | file (bytes) → `list[AgentSectionDto]` | Không | `ingestion/extract.py` · `extract_sections()` |
+| Chunking | section → `list[AgentChunkDto]` | Không | `ingestion/chunking.py` · `chunk_sections()` |
+| Embedding | chữ → ma trận số `(N, 768)` | **Có** | `ingestion/embedding.py` · `embed_passages()` |
+| Lưu | chunk + vector → MongoDB | Không | `ingestion/pipeline.py` · `_process()` |
 | Tìm | câu hỏi → top-k chunk | **Có** (embed câu hỏi) | `retrieval.py` · `search()` |
 
 **Hình dung đơn giản:** chunking là cắt hồ sơ thành từng tấm thẻ; embedding là ghi lên mỗi thẻ một "địa chỉ theo nghĩa"; tìm kiếm là lấy những thẻ có địa chỉ gần với địa chỉ của câu hỏi.
@@ -318,8 +318,8 @@ Thực hành trong project: trang `/agent/lab`.
 |---|---|
 | Nhận upload, trả 202 | `py-server/src/api/agent.py` · `upload_documents_endpoint` |
 | Lưu file gốc, đưa vào hàng đợi | `py-server/src/service/agent/kb.py` · `upload_documents` |
-| Worker: extract → chunk → embed → lưu | `py-server/src/service/agent/ingest.py` · `_process` |
-| Đọc file, chia section, cắt chunk | `py-server/src/service/agent/document.py` |
-| Model embedding, `embed_passages`, `embed_query` | `py-server/src/service/agent/embedding.py` |
-| Cosine, top-k | `py-server/src/service/agent/retrieval.py` |
+| Worker: extract → chunk → embed → lưu | `py-server/src/service/agent/ingestion/pipeline.py` · `_process` |
+| Đọc file, chia section, cắt chunk | `py-server/src/service/agent/ingestion/extract.py`, `ingestion/chunking.py` |
+| Model embedding, `embed_passages`, `embed_query` | `py-server/src/service/agent/ingestion/embedding.py` |
+| Cosine, top-k | `py-server/src/service/agent/rag/retrieval.py` |
 | Lab (thử, không lưu) | `py-server/src/service/agent/lab.py` |

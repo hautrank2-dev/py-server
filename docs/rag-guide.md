@@ -1,8 +1,9 @@
 # Học RAG với Document Agent
 
-Hướng dẫn đi kèm **Nimbus RAG Studio**: py-server `/api/agent` + MongoDB, client `util4us` với console `/agent` (knowledge base, agent, lab) và trang hỏi đáp `/qa`. Mục tiêu: hiểu **embedding** và **model** qua một hệ thống hỏi đáp tài liệu có cấu trúc như dự án thật, nhìn được từng bước thay vì một hộp đen.
+Hướng dẫn đi kèm **Nimbus RAG Studio**: py-server `/api/agent` + MongoDB, client `util4us` với console `/agent` (knowledge base, agent, lab, hỏi đáp `/agent/qa`). Mục tiêu: hiểu **embedding** và **model** qua một hệ thống hỏi đáp tài liệu có cấu trúc như dự án thật, nhìn được từng bước thay vì một hộp đen.
 
 - Tài liệu API chi tiết: [`docs/api/agent.md`](api/agent.md)
+- Chạy model khác trên máy ảo: [Gemma 3 trên Linux VM và kết nối từ Windows](agent-gemma-linux-vm.md)
 - Code: [Bản đồ code](#9-bản-đồ-code) ở cuối
 
 ---
@@ -50,10 +51,10 @@ python run.py                 # http://localhost:8000/docs
 
 ```bash
 pnpm install
-pnpm dev                      # console: http://localhost:8082/agent · hỏi đáp: http://localhost:8082/qa
+pnpm dev                      # console: http://localhost:8082/agent · hỏi đáp: http://localhost:8082/agent/qa
 ```
 
-Đi theo 4 bước ở trang Tổng quan: tạo knowledge base → upload tài liệu → tạo agent → hỏi ở `/qa`.
+Đi theo 4 bước ở trang Tổng quan: tạo knowledge base → upload tài liệu → tạo agent → hỏi ở `/agent/qa`.
 
 Lần đầu dùng mỗi model embedding, server tự tải model từ Hugging Face về `~/.cache/huggingface` (minilm ~90MB, bge-base-en ~440MB). Các lần sau model nằm sẵn trên đĩa và trong RAM.
 
@@ -173,10 +174,10 @@ Bài học: **điểm tuyệt đối không so được giữa các model** (e5 
 | Vấn đề thật | Cách demo giải quyết | Xem ở |
 |-------------|----------------------|-------|
 | Dữ liệu phải bền, nhiều người dùng chung | MongoDB: 6 collection, index tạo tự động, unique `(kb_id, content_hash)` chặn upload trùng | `service/agent/db.py` |
-| Embedding file lớn rất lâu, không thể bắt request chờ | Upload trả `202` ngay; worker nền xử lý `queued → processing → ready/error`; client hỏi lại định kỳ | `service/agent/ingest.py`, trang chi tiết kho |
+| Embedding file lớn rất lâu, không thể bắt request chờ | Upload trả `202` ngay; worker nền xử lý `queued → processing → ready/error`; client hỏi lại định kỳ | `service/agent/ingestion/pipeline.py`, trang chi tiết kho |
 | Server restart giữa chừng | Lần kết nối DB đầu, tài liệu dang dở được xếp hàng lại | `requeue_pending` |
 | Đổi model / cách chia chunk | Giữ file gốc trên đĩa → xoá chunk cũ, xử lý lại từ file | PATCH kho, nút ⟳ |
-| Search nhanh mà không đọc DB mỗi lần | Cache ma trận vector theo `revision` của kho (tăng khi chunk đổi) | `service/agent/retrieval.py` |
+| Search nhanh mà không đọc DB mỗi lần | Cache ma trận vector theo `revision` của kho (tăng khi chunk đổi) | `service/agent/rag/retrieval.py` |
 | Scale lên nhiều chunk | Đổi sang `$vectorSearch` của Atlas (index HNSW) bằng 1 biến môi trường | `AGENT_VECTOR_SEARCH=atlas` |
 | Nhiều trợ lý, nhiều cấu hình | Agent tách khỏi dữ liệu: chỉ trỏ tới các kho, mỗi agent một LLM / prompt / tham số | `service/agent/profiles.py` |
 | Debug câu trả lời sai | Mỗi câu trả lời lưu kèm chunk đã dùng, prompt đầy đủ, thời gian từng bước | `messages.meta`, nút "Prompt" |
@@ -208,13 +209,13 @@ Bài học: **điểm tuyệt đối không so được giữa các model** (e5 
 | Kiểu dữ liệu | `src/schemas/agent/` | `src/types/agent.ts` |
 | Endpoint / client API | `src/api/agent.py` | `src/lib/agent-api.ts` |
 | MongoDB, index, cấu hình | `src/service/agent/db.py` | trạng thái DB ở chân sidebar |
-| Tách chữ + chia chunk | `src/service/agent/document.py` | `(studio)/agent/lab/_components/chunking-lab/` |
-| Embedding | `src/service/agent/embedding.py` | `(studio)/agent/lab/_components/embedding-lab/` |
-| Hàng đợi xử lý tài liệu | `src/service/agent/ingest.py` | `(studio)/agent/knowledge/[kbId]/_components/kb-detail/` |
+| Tách chữ + chia chunk | `src/service/agent/ingestion/extract.py`, `ingestion/chunking.py` | `(studio)/agent/lab/_components/chunking-lab/` |
+| Embedding | `src/service/agent/ingestion/embedding.py` | `(studio)/agent/lab/_components/embedding-lab/` |
+| Hàng đợi xử lý tài liệu | `src/service/agent/ingestion/pipeline.py` | `(studio)/agent/knowledge/[kbId]/_components/kb-detail/` |
 | Knowledge base + tài liệu | `src/service/agent/kb.py` | `(studio)/agent/knowledge/` |
-| Retrieval (local / atlas) | `src/service/agent/retrieval.py` | `.../kb-search/`, nguồn ở trang QA |
+| Retrieval (local / atlas) | `src/service/agent/rag/retrieval.py` | `.../kb-search/`, nguồn ở trang QA |
 | Agent | `src/service/agent/profiles.py` | `(studio)/agent/agents/` |
-| Prompt, gọi LLM, hội thoại, SSE, ask | `src/service/agent/chat.py`, `agent/llm.py` | `(studio)/qa/` |
+| Prompt, gọi LLM, hội thoại, SSE, ask | `src/service/agent/rag/chat.py`, `agent/llm/` (`openai_compat.py`, `ollama.py`, `claude.py`) | `(studio)/agent/qa/` |
 | Lab, tổng quan | `src/service/agent/lab.py`, `agent/config.py` | `(studio)/agent/lab/`, `(studio)/agent/page.tsx` |
 
-Client nằm trong `util4us/src/app/(studio)/`: layout chung (theme, font, cấu hình) cho console `/agent` và trang `/qa`. Theme ở `src/styles/studio-theme.css`. System prompt mặc định là `DEFAULT_SYSTEM_PROMPT` trong `service/agent/profiles.py`; mỗi agent có bản riêng sửa được trên UI.
+Client nằm trong `util4us/src/app/(studio)/`: layout chung (theme, font, cấu hình) cho console `/agent` (gồm cả hỏi đáp `/agent/qa`). Theme ở `src/styles/studio-theme.css`. System prompt mặc định là `DEFAULT_SYSTEM_PROMPT` trong `service/agent/profiles.py`; mỗi agent có bản riêng sửa được trên UI.

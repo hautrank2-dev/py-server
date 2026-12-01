@@ -9,11 +9,13 @@ class AgentEmbeddingModelEnum(str, Enum):
 
 
 class AgentLlmProviderEnum(str, Enum):
-    """Nhà cung cấp LLM — đều có endpoint tương thích OpenAI Chat Completions."""
+    """Nhà cung cấp LLM. Claude (anthropic) dùng SDK riêng; các provider khác có API chuẩn OpenAI."""
+    anthropic = "anthropic"  # Claude — ANTHROPIC_API_KEY
     groq = "groq"
     gemini = "gemini"
     openrouter = "openrouter"
     ollama = "ollama"
+    custom = "custom"  # server bên ngoài tương thích OpenAI, URL lưu theo từng agent
 
 
 class AgentDocumentStatusEnum(str, Enum):
@@ -28,3 +30,10 @@ class AgentVectorSearchModeEnum(str, Enum):
     """Cách tìm vector."""
     local = "local"  # tải vector về RAM (cache theo revision của kho) rồi numpy — mọi MongoDB
     atlas = "atlas"  # $vectorSearch của MongoDB Atlas — cần tạo Vector Search index
+
+
+class AgentDataSourceTypeEnum(str, Enum):
+    """Loại database ngoài mà agent được đọc (data source)."""
+    mongodb = "mongodb"
+    postgres = "postgres"
+    mysql = "mysql"  # cả MariaDB

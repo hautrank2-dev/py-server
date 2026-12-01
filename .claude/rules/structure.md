@@ -18,8 +18,11 @@ paths:
   ├── service/
   │   ├── face.py  hls.py  image.py
   │   └── agent/        # RAG Studio — quá lớn nên tách package
-  │       ├── db.py  document.py  embedding.py  ingest.py  kb.py
-  │       └── retrieval.py  llm.py  chat.py  profiles.py  lab.py  config.py
+  │       ├── db.py  kb.py  profiles.py  data_sources.py  lab.py  config.py
+  │       ├── ingestion/  # file → chunk + vector: extract.py  chunking.py  embedding.py  pipeline.py
+  │       ├── rag/        # trả lời: retrieval.py  clock.py  tools.py  chat.py
+  │       ├── llm/        # gọi LLM: __init__.py (chọn provider)  openai_compat.py  ollama.py  claude.py
+  │       └── connectors/ # database ngoài (data source): __init__.py (chọn loại)  mongo.py  sql.py
   └── schemas/
       ├── common.py  face.py  image.py
       └── agent/        # enums, dto, config, knowledge_base, document,
@@ -27,6 +30,13 @@ paths:
   ```
 
 - Không gộp 2 domain vào cùng package; không tách domain nhỏ thành folder khi chưa cần.
+- Trong package domain, nhóm module theo **giai đoạn xử lý** thành package con khi một giai đoạn có
+  từ 3 module trở lên (`agent/ingestion`, `agent/rag`) hoặc có nhiều cách làm cùng một việc
+  (`agent/llm`: mỗi nhà cung cấp LLM một file, `__init__.py` chỉ chọn provider và chuyển việc;
+  `agent/connectors`: mỗi họ database một file — SQL dùng chung `sql.py` cho PostgreSQL và MySQL).
+  Module dùng chung cho cả domain (`db.py`, `config.py`) giữ ở gốc package.
+- Thêm một nhà cung cấp LLM: dùng SDK chính thức của họ trong file riêng ở `agent/llm/`
+  (vd Claude qua `anthropic` trong `claude.py`), không ép qua lớp tương thích của SDK khác.
 
 ## Import trong package service
 
@@ -34,7 +44,8 @@ paths:
 
   ```python
   from service.agent import db as agent_db
-  from service.agent import retrieval as agent_retrieval
+  from service.agent.rag import retrieval as agent_retrieval
+  from service.agent.llm import claude as llm_claude  # trong package llm: prefix tên package con
 
   agent_db.collection(...)
   ```

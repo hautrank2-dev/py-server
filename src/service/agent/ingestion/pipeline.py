@@ -21,8 +21,9 @@ from pymongo import ReturnDocument
 
 from schemas.agent import AgentDocumentStatusEnum, AgentEmbeddingModelEnum
 from service.agent import db as agent_db
-from service.agent import document as agent_document
-from service.agent import embedding as agent_embedding
+from service.agent.ingestion import extract as agent_extract
+from service.agent.ingestion import chunking as agent_chunking
+from service.agent.ingestion import embedding as agent_embedding
 logger = logging.getLogger(__name__)
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent-ingest")
@@ -121,7 +122,7 @@ def _process(doc_id: ObjectId) -> None:
     model = AgentEmbeddingModelEnum(kb["embedding_model"])
     raw = Path(doc["storage_path"]).read_bytes()
     try:
-        sections = agent_document.extract_sections(doc["filename"], raw)
+        sections = agent_extract.extract_sections(doc["filename"], raw)
     except ValueError as ve:
         db.documents.update_one(
             {"_id": doc_id},
@@ -132,7 +133,7 @@ def _process(doc_id: ObjectId) -> None:
             }},
         )
         return
-    chunks = agent_document.chunk_sections(sections, kb["chunk_size"], kb["chunk_overlap"])
+    chunks = agent_chunking.chunk_sections(sections, kb["chunk_size"], kb["chunk_overlap"])
     vectors = agent_embedding.embed_passages([c.text for c in chunks], model)
 
     key = agent_db.vector_key(model)

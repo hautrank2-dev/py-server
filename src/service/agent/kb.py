@@ -25,9 +25,9 @@ from schemas.agent import (
     AgentUploadSkipModel,
 )
 from service.agent import db as agent_db
-from service.agent import document as agent_document
-from service.agent import ingest as agent_ingest
-from service.agent import retrieval as agent_retrieval
+from service.agent.ingestion import extract as agent_extract
+from service.agent.ingestion import pipeline as agent_pipeline
+from service.agent.rag import retrieval as agent_retrieval
 MAX_FILES = 20
 MAX_FILE_MB = 20
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
@@ -157,9 +157,9 @@ def update_kb(kb_id: str, body: AgentKnowledgeBaseUpdateModel) -> AgentKnowledge
                 "updated_at": agent_db.now(),
             }},
         )
-        agent_ingest.bump_revision(kb["_id"])
+        agent_pipeline.bump_revision(kb["_id"])
         for doc_id in doc_ids:
-            agent_ingest.enqueue(doc_id)
+            agent_pipeline.enqueue(doc_id)
         reindexed = len(doc_ids)
 
     return AgentKnowledgeBaseUpdateResultModel(knowledge_base=get_kb(kb_id), reindexed=reindexed)
@@ -172,7 +172,7 @@ def delete_kb(kb_id: str) -> None:
     db.documents.delete_many({"kb_id": kb["_id"]})
     db.knowledge_bases.delete_one({"_id": kb["_id"]})
     db.agents.update_many({}, {"$pull": {"knowledge_base_ids": kb["_id"]}})
-    agent_ingest.delete_kb_files(kb["_id"])
+    agent_pipeline.delete_kb_files(kb["_id"])
     agent_retrieval.invalidate(kb["_id"])
 
 
@@ -199,7 +199,7 @@ def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> AgentUploadR
     skipped: list[AgentUploadSkipModel] = []
     for filename, raw in files:
         ext = Path(filename).suffix.lower()
-        if ext not in agent_document.SUPPORTED_EXTS:
+        if ext not in agent_extract.SUPPORTED_EXTS:
             skipped.append(AgentUploadSkipModel(filename=filename, reason=f"Unsupported file type {ext or '(none)'}"))
             continue
         if not raw:
@@ -236,10 +236,10 @@ def upload_documents(kb_id: str, files: list[tuple[str, bytes]]) -> AgentUploadR
         except DuplicateKeyError:
             skipped.append(AgentUploadSkipModel(filename=filename, reason="Already in this knowledge base"))
             continue
-        path = agent_ingest.save_file(kb["_id"], doc_id, ext, raw)
+        path = agent_pipeline.save_file(kb["_id"], doc_id, ext, raw)
         db.documents.update_one({"_id": doc_id}, {"$set": {"storage_path": path}})
         record["storage_path"] = path
-        agent_ingest.enqueue(doc_id)
+        agent_pipeline.enqueue(doc_id)
         accepted.append(_document_model(record))
 
     return AgentUploadResultModel(documents=accepted, skipped=skipped)
@@ -280,8 +280,8 @@ def reindex_document(doc_id: str) -> AgentDocumentModel:
             "updated_at": agent_db.now(),
         }},
     )
-    agent_ingest.bump_revision(doc["kb_id"])
-    agent_ingest.enqueue(doc["_id"])
+    agent_pipeline.bump_revision(doc["kb_id"])
+    agent_pipeline.enqueue(doc["_id"])
     return _document_model(_get_document(doc_id))
 
 
@@ -290,8 +290,8 @@ def delete_document(doc_id: str) -> None:
     doc = _get_document(doc_id)
     db.documents.delete_one({"_id": doc["_id"]})
     db.chunks.delete_many({"document_id": doc["_id"]})
-    agent_ingest.delete_file(doc.get("storage_path"))
-    agent_ingest.bump_revision(doc["kb_id"])
+    agent_pipeline.delete_file(doc.get("storage_path"))
+    agent_pipeline.bump_revision(doc["kb_id"])
 
 
 # ======================= Thử Retrieval =======================

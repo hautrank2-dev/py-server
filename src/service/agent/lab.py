@@ -10,8 +10,9 @@ from schemas.agent import (
     AgentEmbedResultModel,
     AgentEmbedVectorModel,
 )
-from service.agent import document as agent_document
-from service.agent import embedding as agent_embedding
+from service.agent.ingestion import extract as agent_extract
+from service.agent.ingestion import chunking as agent_chunking
+from service.agent.ingestion import embedding as agent_embedding
 from service.agent import kb as agent_kb
 def preview_chunks(
     filename: str, raw: bytes, chunk_size: int, chunk_overlap: int
@@ -28,8 +29,8 @@ def preview_chunks(
         raise ValueError("Empty file")
     if len(raw) > agent_kb.MAX_FILE_BYTES:
         raise ValueError(f"File is larger than {agent_kb.MAX_FILE_MB}MB")
-    sections = agent_document.extract_sections(filename, raw)
-    chunks = agent_document.chunk_sections(sections, chunk_size, chunk_overlap)
+    sections = agent_extract.extract_sections(filename, raw)
+    chunks = agent_chunking.chunk_sections(sections, chunk_size, chunk_overlap)
     pages = [s.page for s in sections if s.page is not None]
     return AgentChunkPreviewModel(
         filename=filename,

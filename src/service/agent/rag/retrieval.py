@@ -28,9 +28,9 @@ from schemas.agent import (
     AgentRetrievalModel,
     AgentVectorSearchModeEnum,
 )
-from service.agent import clock as agent_clock
+from service.agent.rag import clock as agent_clock
 from service.agent import db as agent_db
-from service.agent import embedding as agent_embedding
+from service.agent.ingestion import embedding as agent_embedding
 
 _lock = threading.Lock()
 _cache: dict[str, AgentKbIndexDto] = {}

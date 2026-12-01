@@ -29,6 +29,10 @@ pypdf                 # tách chữ từ PDF
 python-docx           # tách chữ từ DOCX
 openpyxl==3.1.5       # tách chữ từ XLSX (mỗi sheet một section)
 openai                # client chuẩn OpenAI cho Groq / Gemini / OpenRouter / Ollama
+anthropic==2.15.0     # SDK chính thức cho Claude (service/agent/llm/claude.py)
 python-dotenv         # đọc API key từ .env
 pymongo               # MongoDB: knowledge base, tài liệu, chunk + vector, agent, hội thoại
 mongomock             # MONGODB_URI=mongomock:// — chạy thử trong RAM, không cần cài MongoDB
+psycopg[binary]==3.3.9  # data source PostgreSQL (service/agent/connectors/sql.py)
+PyMySQL==1.2.4        # data source MySQL / MariaDB
+sqlglot==30.35.0      # phân tích câu SQL của LLM: chỉ cho SELECT, đúng bảng được phép
