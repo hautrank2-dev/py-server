@@ -58,7 +58,7 @@ Tổng hợp các quy ước áp dụng cho toàn bộ project (Python / FastAPI
 - Kiểu dữ liệu đặt trong `src/schemas/` (Enum, Pydantic model, NamedTuple); kiểu dùng chung mọi domain (vd `ErrorResponseModel`) ở `src/schemas/common.py`.
 - ⚠️ **KHÔNG đặt tên thư mục là `types`** — sẽ che module chuẩn `types` của Python (vì `src` nằm đầu `sys.path`) và làm hỏng app. Dùng `schemas`.
 - **Mỗi type phải có suffix theo loại:** `Enum` (enum), `Model` (Pydantic model), `Dto` (dữ liệu truyền/trả về nội bộ), `Type` (kiểu khác). Ví dụ: `ImageFormatEnum`, `ErrorResponseModel`, `FileResultDto`.
-- Domain tách thành package (vd `agent`) thì mọi type thêm **prefix tên domain**: `AgentKnowledgeBaseModel` — xem `structure.md`.
+- Domain tách thành package thì mọi type thêm **prefix tên domain** (vd `FaceIndexResultModel`) — xem `structure.md`.
 - Hàm service trả về kiểu có tên rõ ràng (vd `FileResultDto` thay cho tuple trần `(buf, str, str)`).
 
 ## 6. Môi trường & chạy

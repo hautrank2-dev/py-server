@@ -9,6 +9,7 @@ jinja2==3.1.6             # render template trang demo
 pillow==12.3.0            # xử lý ảnh
 rembg[cpu]==2.0.78        # xoá nền (kéo theo onnxruntime, numpy, scipy, scikit-image, numba...)
 imageio-ffmpeg==0.6.0     # kèm sẵn binary ffmpeg (tạo luồng HLS), không cần cài ffmpeg lên máy
+python-dotenv             # đọc cấu hình từ .env
 
 # --- Face search (domain face) ---
 minio                 # kết nối S3/MinIO bucket
@@ -22,17 +23,3 @@ transformers          # load model AdaFace từ Hugging Face
 huggingface-hub       # snapshot_download model AdaFace
 omegaconf             # CVLFace remote code cần
 fvcore                # CVLFace remote code cần
-
-# --- Agent: hỏi đáp tài liệu (RAG) ---
-sentence-transformers # embedding văn bản (bge-base-en, all-MiniLM-L6-v2), dùng lại torch/transformers ở trên
-pypdf                 # tách chữ từ PDF
-python-docx           # tách chữ từ DOCX
-openpyxl==3.1.5       # tách chữ từ XLSX (mỗi sheet một section)
-openai                # client chuẩn OpenAI cho Groq / Gemini / OpenRouter / Ollama
-anthropic==2.15.0     # SDK chính thức cho Claude (service/agent/llm/claude.py)
-python-dotenv         # đọc API key từ .env
-pymongo               # MongoDB: knowledge base, tài liệu, chunk + vector, agent, hội thoại
-mongomock             # MONGODB_URI=mongomock:// — chạy thử trong RAM, không cần cài MongoDB
-psycopg[binary]==3.3.9  # data source PostgreSQL (service/agent/connectors/sql.py)
-PyMySQL==1.2.4        # data source MySQL / MariaDB
-sqlglot==30.35.0      # phân tích câu SQL của LLM: chỉ cho SELECT, đúng bảng được phép

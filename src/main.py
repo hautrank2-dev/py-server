@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from api import api_router
 from web import router as web_pages
 
-# API key LLM, MongoDB… (domain agent) đọc từ py-server/.env nếu có — xem .env.example
+# Cấu hình (giới hạn upload…) đọc từ py-server/.env nếu có — xem .env.example
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 # Thư mục public/ ở gốc project: file trong đó được phục vụ ngay từ "/" (giống FE)

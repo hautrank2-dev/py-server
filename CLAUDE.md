@@ -6,13 +6,14 @@
 ## What it is
 
 FastAPI media server cho client Next.js `../util4us`: xử lý ảnh (convert, remove bg),
-face search trên S3/MinIO, HLS video demo và RAG Studio (domain `agent`, MongoDB).
+face search trên S3/MinIO và HLS video demo.
+(RAG Studio / agent đã tách sang repo riêng `agent-lab`.)
 Trả lời bằng tiếng Việt. Giữ nguyên các thay đổi chưa commit không liên quan.
 
 ## Stack
 
-Python 3.13 (venv `.venv`), FastAPI, Pydantic v2, pymongo, sentence-transformers,
-Pillow, rembg, insightface, openai + anthropic (gọi LLM). Docker dùng Python 3.12. Không có test runner.
+Python 3.13 (venv `.venv`), FastAPI, Pydantic v2, Pillow, rembg, insightface,
+AdaFace (torch / transformers), MinIO. Docker dùng Python 3.12. Không có test runner.
 
 ## Rules
 
@@ -24,7 +25,6 @@ Pillow, rembg, insightface, openai + anthropic (gọi LLM). Docker dùng Python 
 ## Docs
 
 - API từng domain: `docs/api/<domain>.md` — cập nhật khi đổi API.
-- Kiến trúc RAG: `docs/rag-guide.md`.
 
 ## Verification
 
